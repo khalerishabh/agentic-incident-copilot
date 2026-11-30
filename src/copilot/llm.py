@@ -1,25 +1,42 @@
-from functools import lru_cache
+from typing import Any, Protocol
 
 from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_ollama import ChatOllama
 
-from .config import settings
+from .config import LLMConfig, settings
 
 
-@lru_cache
-def get_llm() -> BaseChatModel:
-    cfg = settings.llm
-    if cfg.provider == "anthropic":
-        from langchain_anthropic import ChatAnthropic
+class LLMFactory(Protocol):
+    """Builds chat models for the agents. Tests swap in a scripted model through this seam."""
 
-        return ChatAnthropic(model_name=cfg.model, temperature=cfg.temperature)  # type: ignore[call-arg]
-    if cfg.provider == "openai":
-        from langchain_openai import ChatOpenAI
+    model_name: str
 
-        return ChatOpenAI(model=cfg.model, temperature=cfg.temperature)
-    from langchain_ollama import ChatOllama
+    def chat(
+        self, *, think: bool = False, json_schema: dict[str, Any] | None = None
+    ) -> BaseChatModel: ...
 
-    return ChatOllama(
-        model=cfg.model,
-        base_url=cfg.base_url or "http://localhost:11434",
-        temperature=cfg.temperature,
-    )
+
+class OllamaFactory:
+    def __init__(self, cfg: LLMConfig) -> None:
+        self.cfg = cfg
+        self.model_name = cfg.model
+
+    def chat(
+        self, *, think: bool = False, json_schema: dict[str, Any] | None = None
+    ) -> BaseChatModel:
+        """json_schema turns on Ollama's constrained decoding: the model cannot emit tokens
+        that would break the schema, which matters a lot for small models."""
+        return ChatOllama(
+            model=self.cfg.model,
+            base_url=self.cfg.base_url,
+            temperature=self.cfg.temperature,
+            num_ctx=self.cfg.num_ctx,
+            reasoning=think,
+            keep_alive=self.cfg.keep_alive,
+            format=json_schema,
+            client_kwargs={"timeout": self.cfg.request_timeout_seconds},
+        )
+
+
+def default_factory() -> LLMFactory:
+    return OllamaFactory(settings.llm)

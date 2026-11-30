@@ -37,10 +37,30 @@ class ServiceConfig(BaseModel):
 
 
 class LLMConfig(BaseModel):
-    provider: Literal["anthropic", "openai", "ollama"] = "anthropic"
-    model: str = "claude-sonnet-4-5"
-    base_url: str | None = None
-    temperature: float = 0.0
+    """A local model served by Ollama. Sized for an 8 GB GPU by default: the context window
+    shares VRAM with the weights, so num_ctx is capped."""
+
+    provider: Literal["ollama"] = "ollama"
+    model: str = "qwen3:8b"
+    base_url: str = "http://localhost:11434"
+    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    num_ctx: int = Field(default=8192, ge=2048, le=131072)
+    think_for_tools: bool = False
+    think_for_analysis: bool = False
+    keep_alive: str = "30m"
+    request_timeout_seconds: float = Field(default=180.0, gt=0)
+
+
+class AgentLimits(BaseModel):
+    """Guard rails for one investigator's tool-calling loop. Small local models sometimes
+    loop, repeat calls or invent tools; these bound the damage."""
+
+    max_steps: int = Field(default=6, ge=1, le=30)
+    max_tool_calls_per_step: int = Field(default=3, ge=1, le=10)
+    max_tool_failures: int = Field(default=4, ge=1, le=20)
+    tool_timeout_seconds: float = Field(default=45.0, gt=0)
+    max_tool_output_chars: int = Field(default=6000, ge=500, le=50000)
+    structured_output_retries: int = Field(default=1, ge=0, le=3)
 
 
 class MCPConfig(BaseModel):
@@ -224,6 +244,7 @@ class Settings(BaseSettings):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
+    agents: AgentLimits = Field(default_factory=AgentLimits)
     guardrails: GuardrailConfig = Field(default_factory=GuardrailConfig)
     executor: ExecutorConfig = Field(default_factory=ExecutorConfig)
     integrations: IntegrationsConfig = Field(default_factory=IntegrationsConfig)
