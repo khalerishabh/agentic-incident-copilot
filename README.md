@@ -174,6 +174,33 @@ Database tests run when `COPILOT_TEST_POSTGRES_URL` points at a Postgres with pg
 
 Each MCP server also serves `/healthz` and `/readyz`; `/readyz` checks its backend.
 
+## Agents and the local model
+
+The copilot runs on local open-source models served by Ollama; nothing leaves your network.
+`copilot.yaml` defaults to `qwen3:8b` with an 8K context, sized for an 8 GB GPU: the
+context's KV cache shares VRAM with the weights, and a model that spills into system RAM
+becomes far slower. Check with `ollama ps` that the model runs at `100% GPU`.
+
+Each investigator runs a bounded tool-calling loop (`src/copilot/agent/loop.py`) over only
+its own MCP server's tools. The loop is built for small models:
+
+- an unknown tool name, malformed arguments, a tool error or a timeout comes back to the
+  model as readable text, so it can correct itself instead of the run crashing
+- an identical repeated call is answered from the earlier result instead of running again
+- step, tool-failure and token limits (`agents:` in `copilot.yaml`) end runaway loops,
+  and the run records why it stopped
+- structured results use Ollama's JSON-schema constrained decoding, then validation,
+  with one retry that shows the model the exact validation error
+
+Try one agent against a running MCP server:
+
+```powershell
+python scripts/agent_smoke.py metrics "HighErrorRate on gateway. Where do errors start?"
+```
+
+It prints every tool call with its timing, why the loop stopped, tokens used, the answer,
+and a structured finding.
+
 ## Operating the copilot
 
 | Endpoint   | Purpose                                                  |

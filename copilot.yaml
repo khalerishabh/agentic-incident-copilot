@@ -24,10 +24,25 @@ services:
     repo: khalerishabh/agentic-incident-copilot
     paths: [demo/services/inventory.py, demo/common]
 
+# Local models only, served by Ollama. Defaults suit an 8 GB GPU: keep num_ctx modest,
+# because the context's KV cache shares VRAM with the model weights.
 llm:
-  provider: anthropic
-  model: claude-sonnet-4-5
+  provider: ollama
+  model: qwen3:8b
+  base_url: http://localhost:11434
   temperature: 0.0
+  num_ctx: 8192
+  think_for_tools: false      # Qwen3 thinking: slower, rarely needed to pick a tool
+  think_for_analysis: false   # consider true for the final root-cause write-up
+  keep_alive: 30m
+
+agents:
+  max_steps: 6
+  max_tool_calls_per_step: 3
+  max_tool_failures: 4
+  tool_timeout_seconds: 45
+  max_tool_output_chars: 6000
+  structured_output_retries: 1
 
 mcp:
   logs_url: http://localhost:9101/mcp
