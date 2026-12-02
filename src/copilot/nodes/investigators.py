@@ -74,7 +74,9 @@ def _earlier(reports: list[AgentReport]) -> str:
     return "\n".join(lines)
 
 
-def build_task(name: AgentName, alert: Alert, reports: list[AgentReport]) -> str:
+def build_task(
+    name: AgentName, alert: Alert, reports: list[AgentReport], lookback: int = 15
+) -> str:
     """Each investigator gets the alert plus what earlier ones concluded, so it can confirm
     or refute a lead instead of starting from scratch."""
     alert_line = f"Alert {alert.name} fired on {alert.service}."
@@ -84,7 +86,10 @@ def build_task(name: AgentName, alert: Alert, reports: list[AgentReport]) -> str
         alert_line += f" It started at {alert.starts_at}."
     suspect = leading_suspect(reports)
     if name == "metrics":
-        return f"{alert_line}\nFind which service the problem starts in, and when it started."
+        return (
+            f"{alert_line}\nFind which service the problem starts in, and when it started. "
+            f"Use window '5m' for rates and minutes={lookback} for red_timeline."
+        )
     context = f"\n\nEarlier findings:\n{_earlier(reports)}" if reports else ""
     target = suspect.suspected_service if suspect else alert.service
     if name == "logs":
@@ -94,7 +99,8 @@ def build_task(name: AgentName, alert: Alert, reports: list[AgentReport]) -> str
             if suspect
             else f"Start from {target} and follow downstream_failures if there are any."
         )
-        return f"{alert_line}\n{lead}{context}"
+        window = f" Look at the last {lookback} minutes (since_minutes={lookback})."
+        return f"{alert_line}\n{lead}{window}{context}"
     return (
         f"{alert_line}\nCheck whether a recent code change to {target} explains the "
         f"problem.{context}"
@@ -126,7 +132,7 @@ async def investigate(
         deps.factory.chat(think=settings.llm.think_for_tools),
         tools,
         spec.system,
-        build_task(spec.name, alert, reports),
+        build_task(spec.name, alert, reports, settings.agents.lookback_minutes),
         settings.agents,
         budget,
     )

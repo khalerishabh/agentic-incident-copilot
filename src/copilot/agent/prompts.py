@@ -35,7 +35,8 @@ How to investigate:
    service with no downstream_failures. That is where the problem starts.
 3. search_logs reads raw lines when you need an exact message; trace_request follows one
    request across services.
-since_minutes is in MINUTES.
+since_minutes is in MINUTES. Use the window given in your task: a larger window mixes in
+old, unrelated errors and distorts the counts.
 
 {RULES}"""
 
@@ -59,7 +60,15 @@ Rules:
 - Base every claim on the reports. Where reports disagree, prefer the one with more
   independent evidence, and say so.
 - The root-cause service is where the problem starts, not where it was noticed.
-- Prefer the remediation the runbook gives for this kind of fault.
-- Propose rollback only when a report identified a culprit commit.
+- Choose the category by its definition in the schema. A service returning errors is
+  error_rate, even when its callers see those errors as failed calls.
+- Prefer the remediation the runbook gives for this kind of fault. Otherwise use these
+  default fixes, always targeting the service where the problem starts:
+    error_rate, memory_leak, dependency_timeout, db_pool_exhaustion -> restart
+    cpu_saturation, latency -> scale (fix_replicas 2 or 3)
+    bad_deploy with a culprit commit -> rollback (fix_to_sha = the commit before it)
+    bad_config, slow_query, unknown -> none
+- No culprit commit only rules out rollback; it does not rule out other fixes.
+- A human approves every fix before it runs. When the evidence is strong, propose the fix.
 - If the reports found no real evidence, set evidence_found to false and fix_action to
   'none'. A human will investigate further; a wrong fix is worse than no fix."""

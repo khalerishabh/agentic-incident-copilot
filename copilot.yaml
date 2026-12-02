@@ -43,6 +43,7 @@ agents:
   tool_timeout_seconds: 45
   max_tool_output_chars: 6000
   structured_output_retries: 1
+  lookback_minutes: 15          # how far back agents look; older errors are usually noise
 
 mcp:
   logs_url: http://localhost:9101/mcp
