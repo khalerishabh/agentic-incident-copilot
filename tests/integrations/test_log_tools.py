@@ -77,3 +77,27 @@ async def test_trace_follows_request_across_services_in_time_order(tools):
 async def test_bad_input_is_rejected_before_the_backend(tools, call):
     with pytest.raises(InvalidInput):
         await call(tools)
+
+
+async def test_error_summary_names_failing_downstream_services(tmp_path):
+    _write(
+        tmp_path,
+        "gateway",
+        [
+            _line(3, "ERROR", "orders returned 500", upstream="orders"),
+            _line(2, "ERROR", "orders returned 500", upstream="orders"),
+            _line(1, "ERROR", "call to inventory failed", upstream="inventory"),
+            _line(1, "WARNING", "request handled", status=500),
+        ],
+    )
+    tools = LogTools(FileLogBackend(tmp_path, LogFieldMap()), LogsIntegration(backend="file"))
+    out = await tools.error_summary("gateway", since_minutes=15)
+    assert out["downstream_failures"] == [
+        {"service": "orders", "problem_lines": 2},
+        {"service": "inventory", "problem_lines": 1},
+    ]
+
+
+async def test_downstream_failures_is_empty_where_the_problem_starts(tools):
+    out = await tools.error_summary("payments", since_minutes=15)
+    assert out["downstream_failures"] == []

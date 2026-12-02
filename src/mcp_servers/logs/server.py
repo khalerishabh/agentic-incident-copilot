@@ -1,11 +1,13 @@
-from typing import Any
+from typing import Annotated, Any
 
 from fastmcp import FastMCP
+from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from copilot.config import settings
 
+from ..common.params import Limit, Service, SinceMinutes
 from ..common.runtime import serve
 from ..common.server import health_payload, tool_errors
 from .factory import build_backend
@@ -26,16 +28,21 @@ async def list_services() -> list[str]:
 
 @mcp.tool
 @tool_errors
-async def error_summary(service: str, since_minutes: int = 15) -> dict[str, Any]:
+async def error_summary(service: Service, since_minutes: SinceMinutes = 15) -> dict[str, Any]:
     """Group WARNING/ERROR/CRITICAL log lines for a service by message, with counts and
-    first/last seen times. Use this first; it is far cheaper than reading raw lines."""
+    first/last seen times, plus downstream_failures: services this one called that failed.
+    Use this first; it is far cheaper than reading raw lines."""
     return await tools.error_summary(service, since_minutes)
 
 
 @mcp.tool
 @tool_errors
 async def search_logs(
-    service: str, contains: str = "", level: str = "", since_minutes: int = 15, limit: int = 20
+    service: Service,
+    contains: Annotated[str, Field(description="Case-insensitive text to match")] = "",
+    level: Annotated[str, Field(description="DEBUG, INFO, WARNING, ERROR or CRITICAL")] = "",
+    since_minutes: SinceMinutes = 15,
+    limit: Limit = 20,
 ) -> list[dict[str, Any]]:
     """Most recent matching log lines for one service, oldest first. Results are capped."""
     return await tools.search_logs(service, contains, level, since_minutes, limit)
@@ -43,7 +50,10 @@ async def search_logs(
 
 @mcp.tool
 @tool_errors
-async def trace_request(request_id: str, since_minutes: int = 30) -> list[dict[str, Any]]:
+async def trace_request(
+    request_id: Annotated[str, Field(description="Request id copied from a log line")],
+    since_minutes: SinceMinutes = 30,
+) -> list[dict[str, Any]]:
     """Follow one request id across every service, ordered by time."""
     return await tools.trace_request(request_id, since_minutes)
 
