@@ -1,9 +1,10 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
 from fastmcp import FastMCP
+from pydantic import Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -50,7 +51,10 @@ mcp = FastMCP("runbook", lifespan=lifespan)
 
 @mcp.tool
 @tool_errors
-async def search_runbooks(query: str, k: int = 3) -> dict[str, Any]:
+async def search_runbooks(
+    query: Annotated[str, Field(description="Symptoms, alert name or error text")],
+    k: Annotated[int, Field(description="Number of sections to return (1-5)")] = 3,
+) -> dict[str, Any]:
     """Find runbook sections relevant to a symptom, error message or alert, best first.
     Matches both meaning and exact words, so paste error text as-is."""
     return await tools.search_runbooks(query, k)
@@ -65,7 +69,9 @@ async def list_runbooks() -> list[dict[str, str]]:
 
 @mcp.tool
 @tool_errors
-async def get_runbook(name: str) -> dict[str, Any]:
+async def get_runbook(
+    name: Annotated[str, Field(description="Runbook name as list_runbooks returns it")],
+) -> dict[str, Any]:
     """Full text of one runbook by name, as listed by list_runbooks."""
     return await tools.get_runbook(name)
 

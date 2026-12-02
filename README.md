@@ -192,6 +192,36 @@ its own MCP server's tools. The loop is built for small models:
 - structured results use Ollama's JSON-schema constrained decoding, then validation,
   with one retry that shows the model the exact validation error
 
+### How an incident is investigated
+
+Agents run one after another, each seeing what the earlier ones concluded:
+
+1. **metrics** compares services and follows failing calls to the likely origin.
+2. **logs** is pointed at that suspect and asked to confirm or refute it, following
+   `downstream_failures` (errors a service logged because a service it called failed)
+   until it reaches the service where the errors start.
+3. **code** checks recent commits to the suspected service.
+4. **runbooks** are searched with the symptoms found, without an LLM call.
+5. the **RCA writer** decides the root cause and one fix for a human to approve.
+
+On a single GPU, parallel agents would queue anyway, so running them in sequence costs
+nothing and lets each agent build on the last. In early runs on qwen3:8b, a logs agent
+investigating alone blamed the service named in the alert even though that service's own
+logs said a downstream call failed; given the metrics lead and `downstream_failures`, it
+follows the chain instead.
+
+Findings are validated before they are accepted: a finding that names a suspect without
+evidence, or claims more than 0.3 confidence with none, is sent back with the reason.
+Service names are constrained to the configured services. A failed agent becomes a report
+saying so, and the incident continues with what the others found; with no evidence at all,
+the proposed fix is `none` and no approval is requested.
+
+Run a whole investigation against the live stack (nothing is executed; it stops at approval):
+
+```powershell
+python scripts/investigate.py HighErrorRate gateway "5xx rate above 5%"
+```
+
 Try one agent against a running MCP server:
 
 ```powershell

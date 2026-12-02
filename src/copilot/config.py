@@ -13,6 +13,8 @@ from pydantic_settings import (
 )
 
 FixAction = Literal["rollback", "restart", "scale", "disable_flag"]
+AgentKind = Literal["metrics", "logs", "code"]
+ALL_AGENTS: tuple[AgentKind, ...] = ("metrics", "logs", "code")
 ALL_ACTIONS: list[FixAction] = ["rollback", "restart", "scale", "disable_flag"]
 
 # Plain variables in .env (GITHUB_TOKEN, OPENAI_API_KEY, LANGFUSE_*) are read by libraries
@@ -95,6 +97,7 @@ class LogFieldMap(BaseModel):
     level: str = Field(default="level", pattern=IDENTIFIER)
     message: str = Field(default="msg", pattern=IDENTIFIER)
     request_id: str = Field(default="request_id", pattern=IDENTIFIER)
+    upstream: str = Field(default="upstream", pattern=IDENTIFIER)
 
 
 class LokiConfig(BaseModel):
@@ -245,6 +248,7 @@ class Settings(BaseSettings):
     mcp: MCPConfig = Field(default_factory=MCPConfig)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
     agents: AgentLimits = Field(default_factory=AgentLimits)
+    agents_enabled: list[AgentKind] = Field(default_factory=lambda: list(ALL_AGENTS))
     guardrails: GuardrailConfig = Field(default_factory=GuardrailConfig)
     executor: ExecutorConfig = Field(default_factory=ExecutorConfig)
     integrations: IntegrationsConfig = Field(default_factory=IntegrationsConfig)

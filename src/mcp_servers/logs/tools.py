@@ -31,11 +31,15 @@ class LogTools:
         )
         total = await self.backend.count(service, since)
         counts: Counter[str] = Counter()
+        downstream: Counter[str] = Counter()
         first_seen: dict[str, str] = {}
         last_seen: dict[str, str] = {}
         for record in records:
             key = f"{record.level}: {record.message}"
             counts[key] += 1
+            callee = record.extra.get(self.cfg.fields.upstream)
+            if callee and callee != service:
+                downstream[str(callee)] += 1
             first_seen.setdefault(key, record.ts.isoformat())
             last_seen[key] = record.ts.isoformat()
         return {
@@ -53,6 +57,12 @@ class LogTools:
                 }
                 for key, count in counts.most_common(TOP_ISSUES)
             ],
+            "downstream_failures": [
+                {"service": name, "problem_lines": count}
+                for name, count in downstream.most_common(5)
+            ],
+            "note": "downstream_failures lists services this one called that failed; when it "
+            "is not empty, the problem likely starts in (or beyond) those services",
         }
 
     async def search_logs(
