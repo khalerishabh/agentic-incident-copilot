@@ -2,6 +2,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
+from copilot.checkpointing import serializer
 from copilot.graph import build_graph
 from copilot.nodes.investigators import agent_budget, build_task
 from copilot.state import AgentReport, Alert
@@ -20,7 +21,7 @@ def _tasks(factory: ScriptedFactory) -> list[str]:
 
 
 async def _start(factory, thread: str, **kw):
-    graph = build_graph(checkpointer=InMemorySaver(), deps=deps(factory, **kw))
+    graph = build_graph(checkpointer=InMemorySaver(serde=serializer()), deps=deps(factory, **kw))
     cfg = {"configurable": {"thread_id": thread}}
     await graph.ainvoke({"incident_id": thread, "alert": ALERT}, cfg)
     return graph, cfg
@@ -153,3 +154,72 @@ def test_logs_task_falls_back_to_the_alert_service_without_a_lead():
     task = build_task("logs", ALERT, [nothing])
     assert "Start from gateway" in task
     assert "metrics: found nothing abnormal" in task
+
+
+def test_tasks_pin_the_time_window():
+    assert "since_minutes=20" in build_task("logs", ALERT, [], lookback=20)
+    assert "minutes=20 for red_timeline" in build_task("metrics", ALERT, [], lookback=20)
+
+
+def _sample_state() -> dict:
+    from copilot.state import EvidenceItem, ProposedFix, RootCause, RunbookHit
+
+    report = AgentReport(
+        agent="metrics",
+        status="ok",
+        evidence_found=True,
+        suspected_service="payments",
+        evidence=[EvidenceItem(tool="upstream_errors", observation="payments origin")],
+        confidence=0.8,
+    )
+    return {
+        "alert": ALERT,
+        "reports": [report],
+        "runbook_hits": [RunbookHit(runbook="high-error-rate", section="Fix", content="x")],
+        "root_cause": RootCause(
+            service="payments", category="error_rate", explanation="e", confidence=0.8
+        ),
+        "proposed_fix": ProposedFix(action="restart", target="payments"),
+    }
+
+
+def test_strict_checkpoint_loading_needs_our_allowlist():
+    """LangGraph will soon refuse unregistered classes when loading a checkpoint, and it
+    does so silently, returning plain dicts. Pausing for approval and resuming depends on
+    every state class surviving the round trip."""
+    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+
+    state = _sample_state()
+    strict = JsonPlusSerializer(allowed_msgpack_modules=None)
+    assert not isinstance(strict.loads_typed(strict.dumps_typed(state))["alert"], Alert)
+
+    ours = serializer()
+    loaded = ours.loads_typed(ours.dumps_typed(state))
+    assert loaded == state
+    assert loaded["reports"][0].evidence[0].tool == "upstream_errors"
+
+
+def test_category_definitions_reach_the_model():
+    from copilot.agent.findings import rca_draft_model
+
+    schema = rca_draft_model(["payments"]).model_json_schema()
+    description = schema["properties"]["category"]["description"]
+    assert "error_rate = the service itself returns errors" in description
+    assert "timeouts, not error responses" in description
+
+
+def test_strong_evidence_with_no_fix_is_sent_back():
+    import json
+
+    import pytest
+    from pydantic import ValidationError
+
+    from copilot.agent.findings import rca_draft_model
+
+    schema = rca_draft_model(["payments"])
+    no_fix = json.loads(draft("restart", "payments"))
+    no_fix.update(fix_action="none", fix_target=None, confidence=0.8)
+    with pytest.raises(ValidationError, match="propose a fix from the default"):
+        schema.model_validate(no_fix)
+    no_fix["confidence"] = 0.4
+    assert schema.model_validate(no_fix).fix_action == "none"

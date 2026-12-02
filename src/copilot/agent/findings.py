@@ -12,6 +12,21 @@ CONFIDENCE_GUIDE = (
 )
 
 
+CATEGORY_GUIDE = (
+    "Pick by what the evidence shows: "
+    "error_rate = the service itself returns errors (such as 5xx or internal errors); "
+    "latency = requests are slow but mostly succeed; "
+    "dependency_timeout = calls to a dependency time out (timeouts, not error responses); "
+    "memory_leak = memory grows steadily; "
+    "cpu_saturation = CPU near its limit; "
+    "db_pool_exhaustion = waiting for database connections or pool timeouts; "
+    "slow_query = database queries are slow; "
+    "bad_config = a configuration change caused it; "
+    "bad_deploy = a release or commit caused it; "
+    "unknown = the evidence does not say."
+)
+
+
 def _service_type(services: list[str]) -> Any:
     """A Literal of the configured services: Ollama's constrained decoding then cannot
     produce a service name that does not exist."""
@@ -70,6 +85,12 @@ class _DraftRules(BaseModel):
     def _consistent(self) -> "_DraftRules":
         if not self.evidence_found and self.fix_action != "none":
             raise ValueError("without evidence the fix_action must be none")
+        if self.evidence_found and self.confidence >= 0.6 and self.fix_action == "none":
+            raise ValueError(
+                "the evidence is strong (confidence >= 0.6), so propose a fix from the default "
+                "fixes for this category; a human approves it before anything runs. Use none "
+                "only if the evidence is weak, and then lower the confidence"
+            )
         if self.fix_action != "none" and self.fix_target is None:
             raise ValueError("fix_target is required unless fix_action is none")
         if self.fix_action == "rollback" and not self.fix_to_sha:
@@ -87,7 +108,7 @@ def rca_draft_model(services: list[str]) -> type[BaseModel]:
         __base__=_DraftRules,
         evidence_found=(bool, Field(description="True if the reports contain real evidence")),
         service=(service | None, Field(default=None, description="Service where it starts")),
-        category=(FaultCategory, Field(description="Kind of fault; 'unknown' if unclear")),
+        category=(FaultCategory, Field(description=CATEGORY_GUIDE)),
         culprit_commit=(
             str | None,
             Field(default=None, description="Commit sha shown to cause it, else null"),

@@ -63,6 +63,7 @@ class AgentLimits(BaseModel):
     tool_timeout_seconds: float = Field(default=45.0, gt=0)
     max_tool_output_chars: int = Field(default=6000, ge=500, le=50000)
     structured_output_retries: int = Field(default=1, ge=0, le=3)
+    lookback_minutes: int = Field(default=15, ge=1, le=1440)
 
 
 class MCPConfig(BaseModel):

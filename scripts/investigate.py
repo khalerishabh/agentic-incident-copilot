@@ -12,6 +12,7 @@ import time
 
 from langgraph.checkpoint.memory import InMemorySaver
 
+from copilot.checkpointing import serializer
 from copilot.graph import build_graph
 from copilot.state import Alert
 from mcp_servers.common.runtime import run
@@ -22,7 +23,7 @@ async def main() -> int:
         print(__doc__)
         return 2
     alert = Alert(name=sys.argv[1], service=sys.argv[2], summary=" ".join(sys.argv[3:]))
-    graph = build_graph(checkpointer=InMemorySaver())
+    graph = build_graph(checkpointer=InMemorySaver(serde=serializer()))
     cfg = {"configurable": {"thread_id": "investigate-script"}}
     started = time.perf_counter()
     await graph.ainvoke({"incident_id": "investigate-script", "alert": alert}, cfg)

@@ -12,6 +12,7 @@ from langgraph.types import Command
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
+from .checkpointing import serializer
 from .config import settings
 from .graph import build_graph
 from .state import Alert
@@ -32,7 +33,7 @@ log = logging.getLogger("copilot")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db_url = settings.postgres_url.get_secret_value()
-    async with AsyncPostgresSaver.from_conn_string(db_url) as saver:
+    async with AsyncPostgresSaver.from_conn_string(db_url, serde=serializer()) as saver:
         await saver.setup()
         app.state.graph = build_graph(checkpointer=saver)
         log.info(
