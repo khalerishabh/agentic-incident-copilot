@@ -4,7 +4,8 @@ agent concluded, the runbook sections found, and the proposed root cause and fix
     python scripts/investigate.py HighErrorRate gateway "5xx rate above 5%"
 
 Inject a fault first (python -m demo.inject ...) and wait about 90 seconds. Nothing is
-executed: the run stops at the approval step, and is not saved.
+executed: the run stops at the approval step, and is not saved. With tracing enabled
+(COPILOT_TRACING__ENABLED=true), the run also appears in Phoenix at http://localhost:6006.
 """
 
 import sys
@@ -12,8 +13,11 @@ import time
 
 from langgraph.checkpoint.memory import InMemorySaver
 
+from copilot import tracing
 from copilot.checkpointing import serializer
+from copilot.config import settings
 from copilot.graph import build_graph
+from copilot.investigation import run_investigation
 from copilot.state import Alert
 from mcp_servers.common.runtime import run
 
@@ -24,10 +28,12 @@ async def main() -> int:
         return 2
     alert = Alert(name=sys.argv[1], service=sys.argv[2], summary=" ".join(sys.argv[3:]))
     graph = build_graph(checkpointer=InMemorySaver(serde=serializer()))
-    cfg = {"configurable": {"thread_id": "investigate-script"}}
+    traced = tracing.setup(settings.tracing)
     started = time.perf_counter()
-    await graph.ainvoke({"incident_id": "investigate-script", "alert": alert}, cfg)
-    state = (await graph.aget_state(cfg)).values
+    try:
+        state = await run_investigation(graph, f"script-{int(time.time())}", alert)
+    finally:
+        tracing.shutdown()
     total = time.perf_counter() - started
 
     print(f"Alert: {alert.name} on {alert.service}\n")
@@ -55,6 +61,8 @@ async def main() -> int:
         f"\napproval: {state.get('approval')}, total {state.get('tokens_used', 0)} tokens, "
         f"{total:.0f}s"
     )
+    if traced:
+        print(f"trace sent to {settings.tracing.otlp_endpoint}")
     return 0
 
 

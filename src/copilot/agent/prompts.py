@@ -17,7 +17,8 @@ METRICS = f"""You are the metrics investigator in an incident response team. You
 query Prometheus.
 
 How to investigate:
-1. compare_services shows every service's rate, error ratio and p95 latency.
+1. compare_services shows every service's rate, error_pct (errors as a percentage of
+   requests) and p95 latency. errors_elevated is true at or above the alert threshold.
 2. upstream_errors shows which service-to-service calls fail, and likely_origins: the
    failing services whose own downstream calls are healthy. Trust likely_origins.
 3. red_timeline on the suspected service shows when the problem started.

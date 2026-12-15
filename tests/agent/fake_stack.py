@@ -23,8 +23,11 @@ def servers(failing: bool = True) -> dict[str, FastMCP]:
 
     @metrics.tool
     async def compare_services(window: str = "5m") -> list[dict]:
-        ratio = 0.25 if failing else 0.0
-        return [{"service": s, "rps": 3.0, "error_ratio": ratio} for s in SERVICES[:3]]
+        pct = 25.0 if failing else 0.0
+        return [
+            {"service": s, "rps": 3.0, "error_pct": pct, "errors_elevated": failing}
+            for s in SERVICES[:3]
+        ]
 
     @metrics.tool
     async def upstream_errors(window: str = "5m") -> dict:

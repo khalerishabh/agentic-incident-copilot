@@ -169,6 +169,50 @@ services:
       <<: *ready
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9104/readyz', timeout=3)"]
 
+  # The copilot itself: receives Alertmanager webhooks, investigates one incident at a time
+  # with the local model on the host's Ollama, and waits for a human decision.
+  copilot:
+    <<: *copilot
+    ports: ["8080:8080"]
+    environment:
+      <<: *copilot-env
+      COPILOT_MCP__LOGS_URL: http://mcp-logs:9101/mcp
+      COPILOT_MCP__METRICS_URL: http://mcp-metrics:9102/mcp
+      COPILOT_MCP__GITHUB_URL: http://mcp-github:9103/mcp
+      COPILOT_MCP__RUNBOOK_URL: http://mcp-runbook:9104/mcp
+      COPILOT_LLM__BASE_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      COPILOT_TRACING__ENABLED: ${COPILOT_TRACING__ENABLED:-false}
+      COPILOT_TRACING__OTLP_ENDPOINT: http://phoenix:6006/v1/traces
+      OTEL_EXPORTER_OTLP_TRACES_HEADERS: ${OTEL_EXPORTER_OTLP_TRACES_HEADERS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mcp-logs:
+        condition: service_healthy
+      mcp-metrics:
+        condition: service_healthy
+      mcp-github:
+        condition: service_healthy
+      mcp-runbook:
+        condition: service_healthy
+    healthcheck:
+      <<: *ready
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/readyz', timeout=3)"]
+
+  # Trace viewer for development, off by default: docker compose --profile tracing up -d
+  # then open http://localhost:6006 and set COPILOT_TRACING__ENABLED=true in .env.
+  # Bound to localhost only, so turning auth off does not expose it to the network.
+  phoenix:
+    image: ${PHOENIX_IMAGE:-arizephoenix/phoenix:latest}
+    profiles: ["tracing"]
+    ports: ["127.0.0.1:6006:6006"]
+    environment:
+      PHOENIX_ENABLE_AUTH: "false"
+      PHOENIX_WORKING_DIR: /mnt/data
+    volumes:
+      - phoenixdata:/mnt/data
+
 volumes:
   pgdata:
   lokidata:
+  phoenixdata:

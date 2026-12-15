@@ -16,11 +16,12 @@ def _round(value: float | None, digits: int = 4) -> float | None:
     return None if value is None else round(value, digits)
 
 
-def _ratio(part: float | None, whole: float | None) -> float | None:
-    """Error ratio; None when there was no traffic, since 0/0 is not 'no errors'."""
+def _pct(part: float | None, whole: float | None) -> float | None:
+    """Errors as a percentage, rounded for reading; None when there was no traffic, since
+    0/0 is not 'no errors'. Percentages, not ratios: small models misread 0.4 as below 5%."""
     if not whole:
         return None
-    return (part or 0.0) / whole
+    return round(100 * (part or 0.0) / whole, 2)
 
 
 def _first_sustained_rise(
@@ -44,6 +45,10 @@ class MetricTools:
         self.client = client
         self.cfg = cfg
         self.names = cfg.names
+        self.threshold = cfg.error_pct_threshold
+
+    def _elevated(self, pct: float | None) -> bool | None:
+        return None if pct is None else pct >= self.threshold
 
     def _sel(self, service: str, extra: str = "", label: str | None = None) -> str:
         matcher = f'{label or self.cfg.service_label}="{service}"'
@@ -69,11 +74,13 @@ class MetricTools:
         errors = await self.client.scalar(
             f"sum(rate({req}{self._sel(service, self._errors_matcher())}[{w}]))"
         )
+        pct = _pct(errors, rps)
         out: dict[str, Any] = {
             "service": service,
             "window": w,
             "rps": _round(rps, 3),
-            "error_ratio": _round(_ratio(errors, rps)),
+            "error_pct": pct,
+            "errors_elevated": self._elevated(pct),
         }
         for q in QUANTILES:
             value = await self.client.scalar(
@@ -102,15 +109,17 @@ class MetricTools:
             name = sample["labels"].get(label)
             if not name:
                 continue
+            pct = _pct(err_by.get(name, 0.0), sample["value"])
             rows.append(
                 {
                     "service": name,
                     "rps": _round(sample["value"], 3),
-                    "error_ratio": _round(_ratio(err_by.get(name, 0.0), sample["value"])),
+                    "error_pct": pct,
+                    "errors_elevated": self._elevated(pct),
                     "p95_seconds": _round(p95_by.get(name), 3),
                 }
             )
-        rows.sort(key=lambda r: (-(r["error_ratio"] or 0), -(r["p95_seconds"] or 0)))
+        rows.sort(key=lambda r: (-(r["error_pct"] or 0), -(r["p95_seconds"] or 0)))
         return rows[: self.cfg.max_series]
 
     async def red_timeline(
@@ -128,7 +137,7 @@ class MetricTools:
         start = end - since
         queries = {
             "rps": f"sum(rate({req}{sel}[{rate_w}]))",
-            "error_ratio": f"(sum(rate({req}{err_sel}[{rate_w}])) or vector(0)) "
+            "error_pct": f"100 * (sum(rate({req}{err_sel}[{rate_w}])) or vector(0)) "
             f"/ sum(rate({req}{sel}[{rate_w}]))",
             "p95_seconds": f"histogram_quantile(0.95, sum by (le) (rate({bucket}{sel}[{rate_w}])))",
         }
@@ -140,7 +149,9 @@ class MetricTools:
         points = [
             {
                 "t": datetime.fromtimestamp(t, tz=UTC).isoformat(),
-                **{k: _round(series[k].get(t), 4) for k in queries},
+                "rps": _round(series["rps"].get(t), 3),
+                "error_pct": _round(series["error_pct"].get(t), 2),
+                "p95_seconds": _round(series["p95_seconds"].get(t), 3),
             }
             for t in times
         ]
@@ -149,8 +160,10 @@ class MetricTools:
             "step": step,
             "points": points,
             "hints": {
-                "error_ratio_rose_at": _first_sustained_rise(
-                    [(t, series["error_ratio"].get(t)) for t in times], floor=0.05, factor=3
+                "errors_rose_at": _first_sustained_rise(
+                    [(t, series["error_pct"].get(t)) for t in times],
+                    floor=self.threshold,
+                    factor=3,
                 ),
                 "p95_rose_at": _first_sustained_rise(
                     [(t, series["p95_seconds"].get(t)) for t in times], floor=0.25, factor=2

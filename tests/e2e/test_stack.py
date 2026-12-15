@@ -107,3 +107,16 @@ async def test_injected_payments_fault_reaches_logs_through_loki(payments_failin
 
     result = await eventually(errors, 120, "payments errors to reach Loki")
     assert result["problem_lines"] > 0
+
+
+async def test_copilot_api_is_up_and_accepts_alertmanager_webhooks():
+    """The copilot container starts and answers. A resolved-only notification is used so
+    no investigation starts: CI has no Ollama."""
+    async with httpx.AsyncClient(base_url=f"http://{HOST}:8080", timeout=10) as http:
+        assert (await http.get("/readyz")).json() == {"status": "ready"}
+        resp = await http.post(
+            "/alerts",
+            json={"alerts": [{"status": "resolved", "labels": {"alertname": "HighErrorRate"}}]},
+        )
+        assert resp.json() == {"queued": [], "skipped": []}
+        assert (await http.get("/queue")).json() == {"running": None, "waiting": 0}
