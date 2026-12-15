@@ -124,6 +124,39 @@ async def test_finding_that_blames_without_evidence_is_sent_back_and_corrected()
     assert "suspected_service must be null when evidence_found is false" in correction
 
 
+async def test_strong_finding_must_name_the_service_it_points_at():
+    no_suspect = finding("payments", 0.8, "error_summary").replace(
+        '"suspected_service": "payments"', '"suspected_service": null'
+    )
+    factory = ScriptedFactory(
+        call("compare_services", "a", window="5m"),
+        answer("payments is failing"),
+        answer(no_suspect),
+        answer(finding("payments", 0.8, "compare_services")),
+    )
+    graph, cfg = await _start(factory, "t6", agents_enabled=["metrics"])
+    metrics = (await graph.aget_state(cfg)).values["reports"][0]
+    assert metrics.suspected_service == "payments"
+    assert "set suspected_service" in factory.model.seen[3][-1].content
+
+
+def test_a_report_without_a_suspect_is_never_the_lead():
+    from copilot.nodes.investigators import leading_suspect
+
+    vague = AgentReport(
+        agent="logs", status="ok", evidence_found=True, suspected_service=None, confidence=0.9
+    )
+    named = AgentReport(
+        agent="metrics",
+        status="ok",
+        evidence_found=True,
+        suspected_service="payments",
+        confidence=0.7,
+    )
+    assert leading_suspect([vague, named]) is named
+    assert leading_suspect([vague]) is None
+
+
 async def test_answering_without_tools_is_not_accepted_as_a_finding():
     factory = ScriptedFactory(answer("probably the database"))
     graph, cfg = await _start(factory, "t5", agents_enabled=["metrics"])

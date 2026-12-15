@@ -55,7 +55,9 @@ SPECS: dict[AgentName, InvestigatorSpec] = {
 
 
 def leading_suspect(reports: list[AgentReport]) -> AgentReport | None:
-    with_evidence = [r for r in reports if r.status == "ok" and r.evidence_found]
+    with_evidence = [
+        r for r in reports if r.status == "ok" and r.evidence_found and r.suspected_service
+    ]
     return max(with_evidence, key=lambda r: r.confidence, default=None)
 
 
