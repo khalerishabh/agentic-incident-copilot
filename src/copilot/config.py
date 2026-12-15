@@ -17,7 +17,7 @@ AgentKind = Literal["metrics", "logs", "code"]
 ALL_AGENTS: tuple[AgentKind, ...] = ("metrics", "logs", "code")
 ALL_ACTIONS: list[FixAction] = ["rollback", "restart", "scale", "disable_flag"]
 
-# Plain variables in .env (GITHUB_TOKEN, OPENAI_API_KEY, LANGFUSE_*) are read by libraries
+# Plain variables in .env (GITHUB_TOKEN, OPENAI_API_KEY) are read by libraries
 # straight from the environment, so load the file into it. Real env vars still win.
 load_dotenv(override=False)
 
@@ -71,6 +71,24 @@ class MCPConfig(BaseModel):
     metrics_url: str = "http://localhost:9102/mcp"
     github_url: str = "http://localhost:9103/mcp"
     runbook_url: str = "http://localhost:9104/mcp"
+
+
+class TracingConfig(BaseModel):
+    """OpenTelemetry traces of each investigation: one span per agent, LLM call and tool
+    call. Any OTLP/HTTP backend works (Phoenix, Langfuse, Tempo, Jaeger)."""
+
+    enabled: bool = False
+    otlp_endpoint: str = "http://localhost:6006/v1/traces"
+    project: str = Field(default="incident-copilot", min_length=1)
+    capture_content: bool = True
+    max_attribute_chars: int = Field(default=8000, ge=200, le=100_000)
+
+
+class QueueConfig(BaseModel):
+    """Alerts are investigated one at a time: a local model on one GPU would only queue
+    parallel investigations anyway, and each would slow the others down."""
+
+    max_pending: int = Field(default=20, ge=1, le=1000)
 
 
 class BudgetConfig(BaseModel):
@@ -151,6 +169,7 @@ class PrometheusConfig(BaseModel):
 
 class MetricsIntegration(BaseModel):
     service_label: str = Field(default="service", pattern=IDENTIFIER)
+    error_pct_threshold: float = Field(default=5.0, gt=0, le=100)
     resource_service_label: str | None = Field(default=None, pattern=IDENTIFIER)
     names: MetricNames = Field(default_factory=MetricNames)
     allow_raw_promql: bool = True
@@ -248,6 +267,8 @@ class Settings(BaseSettings):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
+    tracing: TracingConfig = Field(default_factory=TracingConfig)
+    queue: QueueConfig = Field(default_factory=QueueConfig)
     agents: AgentLimits = Field(default_factory=AgentLimits)
     agents_enabled: list[AgentKind] = Field(default_factory=lambda: list(ALL_AGENTS))
     guardrails: GuardrailConfig = Field(default_factory=GuardrailConfig)

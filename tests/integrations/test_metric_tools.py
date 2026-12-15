@@ -59,7 +59,8 @@ async def test_service_red_turns_nan_quantiles_into_none():
     tools, queries = _tools(answer)
     out = await tools.service_red("payments", "5m")
     assert out["rps"] == 4
-    assert out["error_ratio"] == 0.25
+    assert out["error_pct"] == 25.0
+    assert out["errors_elevated"] is True
     assert out["p95_seconds"] == 0.2
     assert out["p99_seconds"] is None
     assert all('service="payments"' in q for q in queries)
@@ -68,7 +69,8 @@ async def test_service_red_turns_nan_quantiles_into_none():
 async def test_service_red_with_no_traffic_reports_none_not_zero_errors():
     tools, _ = _tools(lambda q, _: _vector())
     out = await tools.service_red("payments", "5m")
-    assert out["error_ratio"] is None
+    assert out["error_pct"] is None
+    assert out["errors_elevated"] is None
     assert "note" in out
 
 
@@ -83,8 +85,22 @@ async def test_compare_services_ranks_worst_first():
     tools, _ = _tools(answer)
     rows = await tools.compare_services("5m")
     assert [r["service"] for r in rows] == ["b", "a"]
-    assert rows[0]["error_ratio"] == 0.5
-    assert rows[1]["error_ratio"] == 0.0
+    assert rows[0]["error_pct"] == 50.0
+    assert rows[0]["errors_elevated"] is True
+    assert rows[1]["error_pct"] == 0.0
+    assert rows[1]["errors_elevated"] is False
+
+
+async def test_error_threshold_is_configurable():
+    def answer(q, _):
+        if "status=~" in q:
+            return _vector(({}, "3"))
+        return _vector(({}, "100"))
+
+    tools, _ = _tools(answer, error_pct_threshold=2.0)
+    out = await tools.service_red("payments", "5m")
+    assert out["error_pct"] == 3.0
+    assert out["errors_elevated"] is True
 
 
 async def test_upstream_errors_points_at_deepest_failing_callee():
@@ -147,11 +163,11 @@ async def test_bad_windows_are_rejected(window):
 
 async def test_timeline_hint_finds_when_errors_started():
     now = time.time()
-    ratios = [0.0] * 8 + [0.4] * 4
+    pcts = [0.0] * 8 + [40.0] * 4
 
     def answer(q, req):
-        values = [[now - 60 * (len(ratios) - i), str(v)] for i, v in enumerate(ratios)]
-        if not q.startswith("(sum"):
+        values = [[now - 60 * (len(pcts) - i), str(v)] for i, v in enumerate(pcts)]
+        if not q.startswith("100 * (sum"):
             values = [[t, "1"] for t, _ in values]
         return {
             "status": "success",
@@ -160,8 +176,9 @@ async def test_timeline_hint_finds_when_errors_started():
 
     tools, _ = _tools(answer)
     out = await tools.red_timeline("payments", minutes=15, step="1m")
-    assert len(out["points"]) == len(ratios)
-    rose = out["hints"]["error_ratio_rose_at"]
+    assert len(out["points"]) == len(pcts)
+    assert out["points"][-1]["error_pct"] == 40.0
+    rose = out["hints"]["errors_rose_at"]
     assert rose == out["points"][8]["t"]
     assert out["hints"]["p95_rose_at"] is None
 

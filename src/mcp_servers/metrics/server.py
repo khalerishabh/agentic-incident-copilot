@@ -29,15 +29,16 @@ async def list_services() -> list[str]:
 @mcp.tool
 @tool_errors
 async def compare_services(window: Window = "5m") -> list[dict[str, Any]]:
-    """Rate, error ratio and p95 latency for every service, worst first. Start here to see
-    where errors originate rather than where they are merely observed."""
+    """Rate, error percentage and p95 latency for every service, worst first. Start here to
+    see where errors originate rather than where they are merely observed."""
     return await tools.compare_services(window)
 
 
 @mcp.tool
 @tool_errors
 async def service_red(service: Service, window: Window = "5m") -> dict[str, Any]:
-    """Rate, error ratio and p50/p95/p99 latency for one service over a window like '5m'."""
+    """Rate, error percentage and p50/p95/p99 latency for one service over a window like
+    '5m'."""
     return await tools.service_red(service, window)
 
 
@@ -48,7 +49,7 @@ async def red_timeline(
     minutes: Annotated[int, Field(description="How far back to look, in MINUTES")] = 30,
     step: Annotated[str, Field(description="Spacing between points, such as '30s' or '1m'")] = "1m",
 ) -> dict[str, Any]:
-    """Rate, error ratio and p95 over time for one service, with hints for when error ratio
+    """Rate, error percentage and p95 over time for one service, with hints for when errors
     and latency first rose. Use it to line a problem up with deploys and log events."""
     return await tools.red_timeline(service, minutes, step)
 

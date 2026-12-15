@@ -6,6 +6,7 @@ from typing import Generic, TypeVar
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel, ValidationError
 
+from .. import tracing
 from ..llm import LLMFactory
 from .loop import tokens_used
 
@@ -56,20 +57,23 @@ async def structured_output(
     tokens = 0
     last_error = ""
     for attempt in range(1, retries + 2):
-        reply = await llm.ainvoke(convo)
-        tokens += tokens_used(reply)
-        try:
-            return Structured(
-                schema.model_validate_json(_json_text(reply.content)), tokens, attempt
-            )
-        except ValidationError as exc:
-            last_error = exc.errors(include_url=False).__repr__()[:1500]
-            convo += [
-                reply if isinstance(reply, AIMessage) else AIMessage(content=str(reply.content)),
-                HumanMessage(
-                    f"That JSON did not validate: {last_error}\nReturn corrected JSON only."
-                ),
-            ]
+        with tracing.span(
+            f"structured {schema.__name__}", "LLM", {"structured.attempt": attempt}
+        ) as span:
+            reply = await llm.ainvoke(convo)
+            tracing.record_llm_call(span, tracing.model_name(llm), convo, reply)
+            tokens += tokens_used(reply)
+            try:
+                return Structured(
+                    schema.model_validate_json(_json_text(reply.content)), tokens, attempt
+                )
+            except ValidationError as exc:
+                last_error = exc.errors(include_url=False).__repr__()[:1500]
+                tracing.fail(span, f"invalid {schema.__name__}: {last_error[:300]}")
+        convo += [
+            reply if isinstance(reply, AIMessage) else AIMessage(content=str(reply.content)),
+            HumanMessage(f"That JSON did not validate: {last_error}\nReturn corrected JSON only."),
+        ]
     raise StructuredOutputError(
         f"no valid {schema.__name__} after {retries + 1} attempts: {last_error}"
     )

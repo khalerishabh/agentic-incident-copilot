@@ -54,6 +54,20 @@ mcp:
 budget:
   tokens_per_incident: 60000
 
+# OpenTelemetry traces: every agent step, LLM call and tool call, with prompts and outputs.
+# Turn on with COPILOT_TRACING__ENABLED=true. The endpoint is any OTLP/HTTP collector:
+# Phoenix (docker compose --profile tracing up -d), or your own Langfuse, Tempo or Jaeger.
+tracing:
+  enabled: false
+  otlp_endpoint: http://localhost:6006/v1/traces
+  project: incident-copilot
+  capture_content: true       # false keeps prompts and tool outputs out of traces
+  max_attribute_chars: 8000
+
+# Alerts are investigated one at a time; duplicates of a queued or known incident are dropped.
+queue:
+  max_pending: 20
+
 guardrails:
   dry_run: true
   allowed_actions: [restart, scale, rollback, disable_flag]
@@ -84,6 +98,7 @@ integrations:
   metrics:
     # Works with Prometheus and anything that speaks its API (Mimir, Thanos, VictoriaMetrics).
     service_label: service
+    error_pct_threshold: 5      # tools flag errors_elevated at or above this percentage
     # resource_service_label: container   # if memory/CPU series use a different label
     names:
       requests_total: http_requests_total

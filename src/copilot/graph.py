@@ -1,7 +1,11 @@
+import functools
+import inspect
+from collections.abc import Callable
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from . import tracing
 from .config import settings as default_settings
 from .llm import default_factory
 from .mcp_tools import load_tools
@@ -12,6 +16,38 @@ from .nodes.rca_writer import make_rca_writer
 from .nodes.runbooks import make_runbook_lookup
 from .nodes.supervisor import make_supervisor
 from .state import IncidentState
+
+NODE_KINDS: dict[str, tracing.SpanKind] = {
+    "metrics_agent": "AGENT",
+    "logs_agent": "AGENT",
+    "code_agent": "AGENT",
+    "runbooks": "RETRIEVER",
+}
+
+
+def traced(name: str, fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Run a node inside its own span, with what it returned as the span's output."""
+    kind = NODE_KINDS.get(name, "CHAIN")
+
+    if inspect.iscoroutinefunction(fn):
+
+        @functools.wraps(fn)
+        async def run_async(state: IncidentState) -> Any:
+            with tracing.span(name, kind) as span:
+                result = await fn(state)
+                tracing.set_output(span, result)
+                return result
+
+        return run_async
+
+    @functools.wraps(fn)
+    def run_sync(state: IncidentState) -> Any:
+        with tracing.span(name, kind) as span:
+            result = fn(state)
+            tracing.set_output(span, result)
+            return result
+
+    return run_sync
 
 
 async def _load_tools(server: str, allow: set[str] | None) -> Any:
@@ -39,7 +75,7 @@ def build_graph(checkpointer: Any = None, deps: Deps | None = None) -> Any:
     }
     g = StateGraph(IncidentState)
     for name, node in nodes.items():
-        g.add_node(name, node)
+        g.add_node(name, traced(name, node))
 
     g.add_edge(START, "supervisor")
     g.add_edge("supervisor", "metrics_agent")

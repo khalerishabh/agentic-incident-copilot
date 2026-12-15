@@ -29,8 +29,11 @@ src/copilot/             the LangGraph agent
   nodes/approval.py      guardrails + interrupt() for human-in-the-loop
   guardrails.py          allow-list for write actions
   budget.py              per-incident token budget
-  api.py                 FastAPI: /alerts webhook, /incidents/{id}, /incidents/{id}/decision,
-                         /healthz, /readyz, /metrics
+  api.py                 FastAPI: /alerts webhook, /queue, /incidents/{id},
+                         /incidents/{id}/decision, /healthz, /readyz, /metrics
+  incident_queue.py      one investigation at a time, duplicates dropped
+  investigation.py       runs one investigation inside one trace
+  tracing.py             OpenTelemetry spans for agents, LLM calls and tool calls
   config.py              typed settings from copilot.yaml, overridable by COPILOT_* env vars
   telemetry.py           JSON logs tagged with incident_id, Prometheus counters
 copilot.yaml             all non-secret configuration
@@ -71,6 +74,8 @@ python -m demo.inject disable payments error_rate
 | loki, alloy | 3100, 12345 | Alloy ships demo container logs to Loki |
 | postgres (pgvector) | `POSTGRES_PORT`, default 5432 | copilot state and runbook index |
 | mcp-logs, mcp-metrics, mcp-github, mcp-runbook | 9101-9104 | one image, health-checked |
+| copilot | 8080 | receives Alertmanager webhooks and investigates |
+| phoenix (optional) | 6006 | trace viewer, `--profile tracing` |
 
 Inside the stack the MCP servers reach Loki, Prometheus and Postgres by service name; Compose
 sets those URLs, so `copilot.yaml` keeps the `localhost` URLs for running servers directly
@@ -81,9 +86,46 @@ your machine (`OLLAMA_URL`, default `http://host.docker.internal:11434`). Set
 To work on one MCP server outside Docker, stop its container first so the port is free:
 `docker compose stop mcp-logs`, then `python -m mcp_servers.logs.server`.
 
-The copilot API itself still runs on your machine for now:
-`uvicorn copilot.api:app --app-dir src --port 8080`. Alertmanager posts to
-`host.docker.internal:8080/alerts`.
+### From alert to proposed fix, hands-off
+
+The `copilot` container receives Alertmanager's webhooks, so an injected fault is
+investigated without running anything by hand:
+
+```powershell
+python -m demo.inject enable payments error_rate --param probability=0.4
+docker compose logs -f copilot        # "incident queued", then "investigation finished"
+```
+
+When payments fails, gateway and orders fire the same alert. Alertmanager groups alerts by
+name, and the copilot treats each group as one incident, named after the alert that fired
+first and listing the others: one investigation instead of three. Investigations run one
+at a time, because on one GPU two at once only finish later; a burst of alerts waits in a
+queue (`queue.max_pending`), and Alertmanager's repeats of an incident already queued,
+running or investigated are dropped. `GET /queue` shows what is running and waiting, and
+`GET /incidents/{id}` the result.
+
+The model runs in Ollama on your machine, reached at `OLLAMA_URL`. To run the API outside
+Docker instead, `docker compose stop copilot`, then
+`uvicorn copilot.api:app --app-dir src --port 8080`, and point Alertmanager's webhook at
+`http://host.docker.internal:8080/alerts`.
+
+### Tracing
+
+Every investigation can be recorded as one OpenTelemetry trace: a span per agent, LLM call
+and tool call, with prompts, replies, tool inputs and outputs, token counts and timings.
+Spans follow the OpenInference conventions, so Phoenix shows them as agent, LLM and tool
+steps. Phoenix runs as one optional container:
+
+```powershell
+docker compose --profile tracing up -d    # starts Phoenix next to the stack
+# in .env: COPILOT_TRACING__ENABLED=true, then: docker compose up -d copilot
+```
+
+Open http://localhost:6006. Investigations from `scripts/investigate.py` appear there too.
+Any OTLP/HTTP backend works instead (Langfuse, Grafana Tempo, Jaeger): set
+`tracing.otlp_endpoint`, and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` for its credentials.
+`tracing.capture_content: false` keeps prompts and tool outputs out of traces and records
+only structure, timings and token counts.
 
 ### End-to-end tests
 
@@ -237,7 +279,9 @@ and a structured finding.
 |------------|----------------------------------------------------------|
 | `/healthz` | process is alive                                         |
 | `/readyz`  | Postgres is reachable; returns 503 otherwise             |
-| `/metrics` | `copilot_incidents_total`, `copilot_approvals_total`, `copilot_tool_call_failures_total`, `copilot_tokens_used_total`, investigation time |
+| `/metrics` | `copilot_incidents_total`, `copilot_incidents_queued`, `copilot_incidents_skipped_total`, `copilot_approvals_total`, `copilot_tool_call_failures_total`, `copilot_tokens_used_total`, investigation time |
+| `/alerts`  | Alertmanager webhook; one incident per notification       |
+| `/queue`   | the incident being investigated and how many are waiting  |
 
 Logs are JSON on stdout, one line per event, with `incident_id` on every line of an investigation.
 

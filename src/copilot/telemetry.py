@@ -10,6 +10,10 @@ incident_id_var: ContextVar[str | None] = ContextVar("incident_id", default=None
 
 INCIDENTS = Counter("copilot_incidents_total", "Incidents opened", ["alertname"])
 INCIDENTS_ACTIVE = Gauge("copilot_incidents_active", "Incidents currently being investigated")
+INCIDENTS_QUEUED = Gauge("copilot_incidents_queued", "Incidents waiting to be investigated")
+INCIDENTS_SKIPPED = Counter(
+    "copilot_incidents_skipped_total", "Firing alerts not investigated", ["reason"]
+)
 INCIDENT_ERRORS = Counter("copilot_incident_errors_total", "Incident runs that raised", ["stage"])
 INVESTIGATION_SECONDS = Histogram(
     "copilot_investigation_seconds",

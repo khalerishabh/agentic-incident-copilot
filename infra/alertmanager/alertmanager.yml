@@ -1,6 +1,8 @@
 route:
   receiver: copilot
-  group_by: ["alertname", "service"]
+  # Group by alert name only: when payments fails, gateway and orders fire the same alert,
+  # and the copilot should investigate that as one incident, not three.
+  group_by: ["alertname"]
   group_wait: 10s
   group_interval: 1m
   repeat_interval: 1h
@@ -8,5 +10,5 @@ route:
 receivers:
   - name: copilot
     webhook_configs:
-      - url: http://host.docker.internal:8080/alerts
+      - url: http://copilot:8080/alerts
         send_resolved: false
