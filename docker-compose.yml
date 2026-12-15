@@ -203,7 +203,7 @@ services:
   # then open http://localhost:6006 and set COPILOT_TRACING__ENABLED=true in .env.
   # Bound to localhost only, so turning auth off does not expose it to the network.
   phoenix:
-    image: ${PHOENIX_IMAGE:-arizephoenix/phoenix:latest}
+    image: ${PHOENIX_IMAGE:-arizephoenix/phoenix:version-23.0.0}
     profiles: ["tracing"]
     ports: ["127.0.0.1:6006:6006"]
     environment:

@@ -48,6 +48,11 @@ class _FindingRules(BaseModel):
                 raise ValueError("confidence must be at most 0.3 when evidence_found is false")
         elif not self.evidence:
             raise ValueError("evidence_found is true, so list the evidence items")
+        elif self.suspected_service is None and self.confidence > 0.5:
+            raise ValueError(
+                "the evidence points at a service, so set suspected_service to the service "
+                "where the problem starts; if it points at none, confidence must be at most 0.5"
+            )
         return self
 
 
