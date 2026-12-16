@@ -35,22 +35,29 @@ class _State:
 _state = _State()
 
 
-def setup(cfg: TracingConfig, processor: SpanProcessor | None = None) -> bool:
-    """Start exporting spans if tracing is enabled. `processor` replaces the OTLP exporter,
-    which tests use to collect spans in memory. Returns whether tracing is on."""
+def setup(
+    cfg: TracingConfig, processor: SpanProcessor | None = None, export: bool | None = None
+) -> bool:
+    """Start recording spans. By default they go to the OTLP endpoint when tracing is
+    enabled. `processor` also receives every span (tests and the eval collect them in
+    memory); with a processor, spans are exported only if `export` is true.
+    Returns whether spans are being recorded."""
     shutdown()
-    if not cfg.enabled and processor is None:
-        return False
-    if processor is None:
+    export = cfg.enabled and processor is None if export is None else export
+    processors: list[SpanProcessor] = [processor] if processor is not None else []
+    if export:
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
-        processor = BatchSpanProcessor(OTLPSpanExporter(endpoint=cfg.otlp_endpoint))
+        processors.append(BatchSpanProcessor(OTLPSpanExporter(endpoint=cfg.otlp_endpoint)))
+    if not processors:
+        return False
     provider = TracerProvider(
         resource=Resource.create(
             {"service.name": "incident-copilot", "openinference.project.name": cfg.project}
         )
     )
-    provider.add_span_processor(processor)
+    for p in processors:
+        provider.add_span_processor(p)
     _state.provider = provider
     _state.tracer = provider.get_tracer("copilot")
     _state.capture = cfg.capture_content

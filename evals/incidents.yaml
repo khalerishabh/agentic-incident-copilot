@@ -1,17 +1,34 @@
-# Each incident: how to inject it, and the ground truth the copilot must recover.
-# Faults must only be observable through symptoms (no fault names in logs).
+# Each incident: the fault to inject, the alerts it should fire, and what the copilot must
+# find. Faults are only observable through symptoms: no fault names appear in logs.
+#
+# alerts: any of these firing starts the investigation (a fault can show up as more than one).
+# fixes:  fix actions that would actually help; the target must be the faulty service.
+# Memory leak runs last: RSS can take a while to fall after the fault is turned off.
+
 - id: inc-001
+  title: payments returns 500s; orders and gateway fail because they call it
   inject: {service: payments, fault: error_rate, params: {probability: 0.4}}
-  ground_truth: {service: payments, category: error_rate, culprit_commit: null}
+  alerts: [HighErrorRate]
+  truth: {service: payments, category: error_rate, culprit_commit: null}
+  fixes: [restart]
 
 - id: inc-002
+  title: inventory is slow; gateway latency rises with it
   inject: {service: inventory, fault: latency, params: {delay_ms: 1200}}
-  ground_truth: {service: inventory, category: latency, culprit_commit: null}
+  alerts: [HighLatencyP95]
+  truth: {service: inventory, category: latency, culprit_commit: null}
+  fixes: [scale, restart]
 
 - id: inc-003
-  inject: {service: orders, fault: memory_leak, params: {kb_per_request: 2048}}
-  ground_truth: {service: orders, category: memory_leak, culprit_commit: null}
+  title: payments burns CPU on every request; requests queue up behind it
+  inject: {service: payments, fault: cpu_burn, params: {ms_per_request: 400}}
+  alerts: [HighLatencyP95, HighErrorRate]
+  truth: {service: payments, category: cpu_saturation, culprit_commit: null}
+  fixes: [scale, restart]
 
 - id: inc-004
-  inject: {service: payments, fault: cpu_burn, params: {ms_per_request: 400}}
-  ground_truth: {service: payments, category: cpu_saturation, culprit_commit: null}
+  title: orders leaks memory on every request
+  inject: {service: orders, fault: memory_leak, params: {kb_per_request: 2048}}
+  alerts: [HighMemory]
+  truth: {service: orders, category: memory_leak, culprit_commit: null}
+  fixes: [restart]

@@ -15,6 +15,7 @@ from langchain_core.messages import (
 )
 from langchain_core.tools import BaseTool
 
+from .. import llm as llms
 from .. import tracing
 from ..config import AgentLimits
 
@@ -157,7 +158,7 @@ async def run_agent(
         run.steps += 1
         with tracing.span(f"llm step {run.steps}", "LLM") as span:
             try:
-                ai = await model.ainvoke(run.messages)
+                ai = await llms.ainvoke(model, run.messages)
             except Exception as exc:
                 run.stopped = "llm_error"
                 run.error = f"{type(exc).__name__}: {exc}"

@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel, ValidationError
 
 from .. import tracing
-from ..llm import LLMFactory
+from ..llm import LLMFactory, ainvoke
 from .loop import tokens_used
 
 T = TypeVar("T", bound=BaseModel)
@@ -60,7 +60,7 @@ async def structured_output(
         with tracing.span(
             f"structured {schema.__name__}", "LLM", {"structured.attempt": attempt}
         ) as span:
-            reply = await llm.ainvoke(convo)
+            reply = await ainvoke(llm, convo)
             tracing.record_llm_call(span, tracing.model_name(llm), convo, reply)
             tokens += tokens_used(reply)
             try:

@@ -173,3 +173,23 @@ async def test_extra_calls_in_one_step_are_skipped_with_an_explanation():
 )
 def test_tool_output_text_flattens_mcp_content(raw, text):
     assert tool_output_text(raw) == text
+
+
+class _GpuHiccup(Exception):
+    status_code = 500
+
+
+async def test_a_transient_server_error_is_retried_once(monkeypatch):
+    from copilot import llm
+
+    monkeypatch.setattr(llm, "RETRY_DELAY_SECONDS", 0)
+    run, _ = await _run(_GpuHiccup("CUDA error: the function failed to launch"), answer("ok"))
+    assert run.stopped == "answered" and run.final_text == "ok"
+
+
+async def test_repeated_server_errors_still_end_the_run(monkeypatch):
+    from copilot import llm
+
+    monkeypatch.setattr(llm, "RETRY_DELAY_SECONDS", 0)
+    run, _ = await _run(_GpuHiccup("down"), _GpuHiccup("still down"), answer("never"))
+    assert run.stopped == "llm_error" and "still down" in run.error
