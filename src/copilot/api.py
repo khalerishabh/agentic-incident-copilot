@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import hashlib
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -15,6 +14,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
 from . import tracing
+from .alerts import alert_from_group, incident_id_for
 from .checkpointing import serializer
 from .config import settings
 from .graph import build_graph
@@ -124,48 +124,13 @@ async def metrics() -> Response:
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
-def alert_from_alertmanager(firing: list[dict[str, Any]]) -> Alert:
-    """One incident per Alertmanager notification. When a failure cascades, every service in
-    the chain fires the same alert; they arrive grouped, and investigating each would repeat
-    the same work on the GPU. The incident is named after the alert that fired first, which
-    is often closest to where the problem started, and lists the others."""
-    first = min(firing, key=lambda a: a.get("startsAt") or "")
-    labels = first.get("labels", {})
-    service = _service(first)
-    summary = first.get("annotations", {}).get("summary", "")
-    others = sorted({_service(a) for a in firing} - {service})
-    if others:
-        summary = f"{summary} Also firing on: {', '.join(others)}.".strip()
-    return Alert(
-        name=labels.get("alertname", "unknown"),
-        service=service,
-        severity=labels.get("severity", "page"),
-        summary=summary,
-        labels=labels,
-        starts_at=first.get("startsAt", ""),
-    )
-
-
-def _service(a: dict[str, Any]) -> str:
-    labels = a.get("labels", {})
-    return str(labels.get("service") or labels.get("instance", "unknown").split(":")[0])
-
-
-def incident_id_for(payload: dict[str, Any], alert: Alert) -> str:
-    """Stable while the group keeps firing, so Alertmanager's repeats are recognised; new
-    when it fires again after resolving, because the first alert then has a new startsAt."""
-    group = payload.get("groupKey") or alert.name
-    key = f"{group}|{alert.service}|{alert.starts_at}"
-    return hashlib.sha1(key.encode()).hexdigest()[:12]
-
-
 @app.post("/alerts")
 async def receive_alertmanager(payload: dict[str, Any]) -> dict[str, Any]:
     firing = [a for a in payload.get("alerts", []) if a.get("status") == "firing"]
     if not firing:
         return {"queued": [], "skipped": []}
-    alert = alert_from_alertmanager(firing)
-    incident_id = incident_id_for(payload, alert)
+    alert = alert_from_group(firing)
+    incident_id = incident_id_for(payload.get("groupKey"), alert)
     snap = await app.state.graph.aget_state(thread(incident_id))
     outcome = "known" if snap.values else app.state.queue.offer(incident_id, alert)
     if outcome == "queued":

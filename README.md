@@ -273,6 +273,38 @@ python scripts/agent_smoke.py metrics "HighErrorRate on gateway. Where do errors
 It prints every tool call with its timing, why the loop stopped, tokens used, the answer,
 and a structured finding.
 
+## Evaluation
+
+`evals/incidents.yaml` lists faults with the answer the copilot must find: the service,
+the fault category, and the fixes that would help. The eval injects each fault into the
+live stack, waits for its alert to fire, investigates it with every model given, and
+scores the result:
+
+```powershell
+docker compose up -d --build --wait
+docker compose stop copilot              # it would investigate the same alerts on the GPU
+python -m evals.run_eval --models qwen3:8b llama3.1:8b
+python -m evals.run_eval --incidents inc-001 --quiet 60   # one quick incident
+```
+
+Before each incident every fault is cleared, the eval waits for alerts to clear and then a
+quiet period (`--quiet`, 300 s), so the agents' look-back window holds only that incident.
+Models take turns going first, and each is loaded before it is timed.
+
+Each run is scored on:
+
+- **diagnosis**: root-cause service, category and culprit commit match the ground truth
+- **fix**: an action that would help, aimed at the faulty service
+- **grounding**: every evidence item cites a tool the agent really called, and every
+  number it states appears in what that agent's tools returned. This catches invented and
+  misquoted numbers; a wrong claim without a number still needs a human look.
+- time, tokens and tool-call failures
+
+The checks read the same OpenTelemetry spans that tracing exports, so the eval scores
+exactly what Phoenix shows. Results go to `evals/results/<run>/`: `rows.jsonl` with every
+detail, and `summary.md` comparing the models, listing each incident and every claim not
+found in a tool output.
+
 ## Operating the copilot
 
 | Endpoint   | Purpose                                                  |

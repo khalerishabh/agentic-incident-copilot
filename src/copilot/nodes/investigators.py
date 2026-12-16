@@ -10,6 +10,7 @@ from ..agent import prompts
 from ..agent.findings import finding_model
 from ..agent.loop import run_agent
 from ..agent.structured import structured_output
+from ..alerts import window_minutes
 from ..config import Settings
 from ..llm import LLMFactory
 from ..state import AgentName, AgentReport, Alert, EvidenceItem, IncidentState
@@ -134,7 +135,9 @@ async def investigate(
         deps.factory.chat(think=settings.llm.think_for_tools),
         tools,
         spec.system,
-        build_task(spec.name, alert, reports, settings.agents.lookback_minutes),
+        build_task(
+            spec.name, alert, reports, window_minutes(alert, settings.agents.lookback_minutes)
+        ),
         settings.agents,
         budget,
     )
