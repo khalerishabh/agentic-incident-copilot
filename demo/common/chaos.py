@@ -55,7 +55,9 @@ class ChaosState:
 
         leak = self.active.get("memory_leak")
         if leak:
-            self._leak.append(bytes(leak["kb_per_request"] * 1024))
+            # Written, not zero-filled: zeroed allocations are mapped lazily by the OS and
+            # never show up in resident memory, so the leak would be invisible.
+            self._leak.append(b"\x01" * (leak["kb_per_request"] * 1024))
 
         err = self.active.get("error_rate")
         if err and random.random() < err["probability"]:
