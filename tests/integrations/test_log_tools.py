@@ -101,3 +101,32 @@ async def test_error_summary_names_failing_downstream_services(tmp_path):
 async def test_downstream_failures_is_empty_where_the_problem_starts(tools):
     out = await tools.error_summary("payments", since_minutes=15)
     assert out["downstream_failures"] == []
+
+
+async def test_slow_requests_are_told_apart_from_failed_ones_with_their_durations(tmp_path):
+    _write(
+        tmp_path,
+        "orders",
+        [
+            _line(3, "WARNING", "request handled", status=200, duration_ms=1250.0),
+            _line(2, "WARNING", "request handled", status=200, duration_ms=1300.0),
+            _line(2, "WARNING", "request handled", status=200, duration_ms=1210.5),
+            _line(1, "WARNING", "request handled", status=500, duration_ms=12.0),
+            _line(1, "ERROR", "payments returned 500", status=500, upstream="payments"),
+        ],
+    )
+    tools = LogTools(FileLogBackend(tmp_path, LogFieldMap()), LogsIntegration(backend="file"))
+    issues = {i["issue"]: i for i in (await tools.error_summary("orders", 15))["top_issues"]}
+    slow = issues["WARNING: request handled (status 200)"]
+    assert slow["count"] == 3
+    assert slow["p50_duration_ms"] == 1250.0 and slow["max_duration_ms"] == 1300.0
+    assert issues["WARNING: request handled (status 500)"]["count"] == 1
+    assert "ERROR: payments returned 500" in issues
+
+
+async def test_counts_cut_off_at_the_scan_limit_say_so(tmp_path):
+    _write(tmp_path, "orders", [_line(1, "ERROR", "boom") for _ in range(120)])
+    cfg = LogsIntegration(backend="file", max_scan_lines=100)
+    out = await LogTools(FileLogBackend(tmp_path, LogFieldMap()), cfg).error_summary("orders")
+    assert out["sampled"] is True
+    assert "lower bound" in out["sampled_note"]

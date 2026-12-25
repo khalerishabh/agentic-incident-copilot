@@ -30,28 +30,38 @@ class LogTools:
             )
         )
         total = await self.backend.count(service, since)
+        fields = self.cfg.fields
         counts: Counter[str] = Counter()
+        durations: dict[str, list[float]] = {}
         downstream: Counter[str] = Counter()
         first_seen: dict[str, str] = {}
         last_seen: dict[str, str] = {}
         for record in records:
             key = f"{record.level}: {record.message}"
+            status = record.extra.get(fields.status)
+            if status is not None and str(status) not in record.message:
+                key += f" (status {status})"
             counts[key] += 1
-            callee = record.extra.get(self.cfg.fields.upstream)
+            duration = _number(record.extra.get(fields.duration_ms))
+            if duration is not None:
+                durations.setdefault(key, []).append(duration)
+            callee = record.extra.get(fields.upstream)
             if callee and callee != service:
                 downstream[str(callee)] += 1
             first_seen.setdefault(key, record.ts.isoformat())
             last_seen[key] = record.ts.isoformat()
-        return {
+        sampled = len(records) >= self.cfg.max_scan_lines
+        out: dict[str, Any] = {
             "service": service,
             "window_minutes": since_minutes,
             "total_lines": total,
             "problem_lines": len(records),
-            "sampled": len(records) >= self.cfg.max_scan_lines,
+            "sampled": sampled,
             "top_issues": [
                 {
                     "issue": key,
                     "count": count,
+                    **_duration_stats(durations.get(key)),
                     "first_seen": first_seen[key],
                     "last_seen": last_seen[key],
                 }
@@ -64,6 +74,12 @@ class LogTools:
             "note": "downstream_failures lists services this one called that failed; when it "
             "is not empty, the problem likely starts in (or beyond) those services",
         }
+        if sampled:
+            out["sampled_note"] = (
+                f"only the most recent {self.cfg.max_scan_lines} problem lines were read: "
+                "counts are a lower bound, compare them as proportions"
+            )
+        return out
 
     async def search_logs(
         self,
@@ -101,3 +117,22 @@ class LogTools:
             LogQuery(since=since, request_id=request_id, limit=self.cfg.max_lines)
         )
         return [r.to_dict() for r in records]
+
+
+def _number(value: Any) -> float | None:
+    try:
+        return None if value is None else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _duration_stats(values: list[float] | None) -> dict[str, float]:
+    """How slow the requests behind an issue were: a slow-request warning means little
+    without its durations."""
+    if not values:
+        return {}
+    ordered = sorted(values)
+    return {
+        "p50_duration_ms": round(ordered[len(ordered) // 2], 1),
+        "max_duration_ms": round(ordered[-1], 1),
+    }

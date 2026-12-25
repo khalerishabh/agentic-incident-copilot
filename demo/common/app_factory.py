@@ -10,7 +10,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from .chaos import SUPPORTED_FAULTS, InjectedFailure, chaos
 from .logging_setup import setup_logging
-from .metrics import LATENCY, REQUESTS, UPSTREAM_ERRORS
+from .metrics import LATENCY, REQUESTS, UPSTREAM_ERRORS, UPSTREAM_LATENCY
 
 SILENT_PREFIXES = ("/metrics", "/chaos", "/healthz")
 
@@ -108,8 +108,10 @@ async def call_upstream(
 ) -> httpx.Response:
     log = logging.getLogger(service)
     headers = {"x-request-id": getattr(request.state, "request_id", "")}
+    started = time.perf_counter()
     try:
         resp = await request.app.state.http.request(method, url, headers=headers, **kwargs)
+        UPSTREAM_LATENCY.labels(service, upstream).observe(time.perf_counter() - started)
         if resp.status_code >= 500:
             UPSTREAM_ERRORS.labels(service, upstream).inc()
             log.error(
@@ -122,6 +124,7 @@ async def call_upstream(
             )
         return resp
     except httpx.HTTPError as exc:
+        UPSTREAM_LATENCY.labels(service, upstream).observe(time.perf_counter() - started)
         UPSTREAM_ERRORS.labels(service, upstream).inc()
         log.error(
             f"call to {upstream} failed",

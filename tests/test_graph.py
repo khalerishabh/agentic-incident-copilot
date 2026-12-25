@@ -125,7 +125,7 @@ async def test_finding_that_blames_without_evidence_is_sent_back_and_corrected()
 
 
 async def test_strong_finding_must_name_the_service_it_points_at():
-    no_suspect = finding("payments", 0.8, "error_summary").replace(
+    no_suspect = finding("payments", 0.8, "compare_services").replace(
         '"suspected_service": "payments"', '"suspected_service": null'
     )
     factory = ScriptedFactory(
@@ -155,6 +155,22 @@ def test_a_report_without_a_suspect_is_never_the_lead():
     )
     assert leading_suspect([vague, named]) is named
     assert leading_suspect([vague]) is None
+
+
+async def test_evidence_can_only_cite_tools_the_agent_called():
+    cites_agent = finding("payments", 0.8, "metrics")
+    factory = ScriptedFactory(
+        call("compare_services", "a", window="5m"),
+        answer("payments is failing"),
+        answer(cites_agent),
+        answer(finding("payments", 0.8, "compare_services")),
+    )
+    graph, cfg = await _start(factory, "t7", agents_enabled=["metrics"])
+    report = (await graph.aget_state(cfg)).values["reports"][0]
+    assert [e.tool for e in report.evidence] == ["compare_services"]
+    schema = next(c["json_schema"] for c in factory.calls if c["json_schema"])
+    assert schema["title"] == "Finding"
+    assert "compare_services" in str(schema) and "upstream_errors" not in str(schema)
 
 
 async def test_answering_without_tools_is_not_accepted_as_a_finding():

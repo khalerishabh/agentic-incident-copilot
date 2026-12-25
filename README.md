@@ -19,7 +19,7 @@ src/mcp_servers/         read-only MCP servers (FastMCP, streamable HTTP)
   logs/      :9101       list_services, error_summary, search_logs, trace_request
                          backends: Loki (default) or local files (dev only)
   metrics/   :9102       compare_services, service_red, red_timeline, resource_usage,
-                         upstream_errors, run_promql (Prometheus HTTP API)
+                         upstream_errors, upstream_latency, run_promql (Prometheus HTTP API)
   github/    :9103       service_repos, recent_commits, commit_diff
   runbook/   :9104       search_runbooks, list_runbooks, get_runbook
                          backends: pgvector hybrid search (default) or in-memory keyword
@@ -175,12 +175,19 @@ from the Compose service name. To ship your own services' logs, add that label t
 Queries use the Prometheus HTTP API, so Prometheus, Mimir, Thanos and VictoriaMetrics all work.
 Metric and label names live under `integrations.metrics.names`, so services instrumented
 with other conventions (for example Spring's `http_server_requests_seconds_count` with a `code`
-label) need only config changes. Two tools return hints rather than verdicts:
+label) need only config changes. The tools do the arithmetic a small model gets wrong, and
+return hints rather than verdicts:
 
-- `red_timeline` reports when error ratio and p95 first rose and stayed up, to line a problem
+- `compare_services` puts error percentage, p95, CPU and memory for every service side by
+  side, with `errors_elevated`, `latency_elevated` and `cpu_busy` flags from the thresholds
+  in config. Percentages, not ratios: qwen3:8b once read a 0.40 ratio as below 5%.
+- `red_timeline` reports when errors and p95 first rose and stayed up, to line a problem
   up with deploys and log events.
 - `upstream_errors` names `likely_origins`: failing callees whose own downstream calls are
   healthy. When payments fails, orders and gateway fail too; this points at payments.
+- `upstream_latency` does the same for slowness, from the callers' own timing of their
+  calls (`upstream_duration_bucket`; set it to null if your services do not record one).
+  When inventory is slow, orders and gateway are slow too; this points at inventory.
 
 `run_promql` is an escape hatch for the agent. Turn it off with `allow_raw_promql: false`.
 

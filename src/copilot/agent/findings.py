@@ -18,7 +18,8 @@ CATEGORY_GUIDE = (
     "latency = requests are slow but mostly succeed; "
     "dependency_timeout = calls to a dependency time out (timeouts, not error responses); "
     "memory_leak = memory grows steadily; "
-    "cpu_saturation = CPU near its limit; "
+    "cpu_saturation = CPU near its limit (cpu_busy), even when errors or slowness are "
+    "what callers see; "
     "db_pool_exhaustion = waiting for database connections or pool timeouts; "
     "slow_query = database queries are slow; "
     "bad_config = a configuration change caused it; "
@@ -56,7 +57,24 @@ class _FindingRules(BaseModel):
         return self
 
 
-def finding_model(services: list[str]) -> type[BaseModel]:
+def _evidence_type(tools: list[str] | None) -> Any:
+    """Evidence may only cite tools the agent really called: small models otherwise cite
+    the agent ("metrics") or a tool they never ran."""
+    if not tools:
+        return EvidenceItem
+    tool_type: Any = Literal[tuple(tools)]
+    return create_model(
+        "Evidence",
+        tool=(tool_type, Field(description="Name of the tool whose result showed this")),
+        observation=(
+            str,
+            Field(description="What that tool result showed, including the numbers"),
+        ),
+    )
+
+
+def finding_model(services: list[str], tools: list[str] | None = None) -> type[BaseModel]:
+    evidence_type: Any = list[_evidence_type(tools)]  # type: ignore[misc]
     return create_model(
         "Finding",
         __base__=_FindingRules,
@@ -70,7 +88,7 @@ def finding_model(services: list[str]) -> type[BaseModel]:
             Field(default=None, description="Where the problem starts; null if no evidence"),
         ),
         evidence=(
-            list[EvidenceItem],
+            evidence_type,
             Field(default_factory=list, max_length=6, description="One item per tool result"),
         ),
         confidence=(float, Field(ge=0, le=1, description=CONFIDENCE_GUIDE)),

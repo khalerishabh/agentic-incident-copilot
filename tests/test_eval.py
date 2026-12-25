@@ -46,6 +46,7 @@ def test_numbers_match_at_the_precision_written_and_across_ratio_and_percent():
     assert is_grounded("40.0", known)
     assert is_grounded("0.40", known)
     assert is_grounded("4.98", known)
+    assert is_grounded("1202.6", known_numbers(['{"p95_seconds":1.2026}']))
     assert not is_grounded("0.3", known)
 
 
@@ -94,7 +95,7 @@ async def test_an_investigation_is_scored_from_its_own_trace():
             answer(finding("payments", 0.8, "compare_services")),
             call("error_summary", "c", service="payments", since_minutes=15),
             answer("payments logs internal processing errors"),
-            answer(finding("payments", 0.85, "upstream_errors")),
+            answer(finding("payments", 0.85, "error_summary")),
             call("recent_commits", "d", service="payments", since_hours=24),
             answer("no recent commits"),
             answer(finding(None, 0.1)),
@@ -112,9 +113,9 @@ async def test_an_investigation_is_scored_from_its_own_trace():
     agents = {a["agent"]: a for a in result["agents"]}
     assert agents["metrics"]["tools_used"] == ["compare_services"]
     assert agents["metrics"]["grounding"]["numbers_grounded"] == 1
-    logs = agents["logs"]["grounding"]
-    assert logs["evidence_tool_called"] == 0
-    assert "cites 'upstream_errors', which was not called" in logs["ungrounded"]
+    assert agents["logs"]["grounding"]["evidence_tool_called"] == 1
+    assert agents["metrics"]["tool_results"][0]["tool"] == "compare_services"
+    assert '"error_pct":25.0' in agents["metrics"]["tool_results"][0]["output"]
 
 
 def test_report_compares_models_and_lists_ungrounded_claims():

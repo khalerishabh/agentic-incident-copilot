@@ -29,8 +29,8 @@ async def list_services() -> list[str]:
 @mcp.tool
 @tool_errors
 async def compare_services(window: Window = "5m") -> list[dict[str, Any]]:
-    """Rate, error percentage and p95 latency for every service, worst first. Start here to
-    see where errors originate rather than where they are merely observed."""
+    """Rate, error percentage, p95 latency, CPU and memory for every service, worst first,
+    with flags for what is above its threshold. Start here."""
     return await tools.compare_services(window)
 
 
@@ -67,6 +67,14 @@ async def upstream_errors(window: Window = "5m") -> dict[str, Any]:
     """Failing service-to-service calls by caller and callee, worst first, plus the services
     where the failures most likely originate."""
     return await tools.upstream_errors(window)
+
+
+@mcp.tool
+@tool_errors
+async def upstream_latency(window: Window = "5m") -> dict[str, Any]:
+    """p95 latency of service-to-service calls by caller and callee, slowest first, plus
+    the services where slowness most likely originates. Use it when latency is the symptom."""
+    return await tools.upstream_latency(window)
 
 
 @mcp.tool

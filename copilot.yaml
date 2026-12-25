@@ -99,6 +99,8 @@ integrations:
     # Works with Prometheus and anything that speaks its API (Mimir, Thanos, VictoriaMetrics).
     service_label: service
     error_pct_threshold: 5      # tools flag errors_elevated at or above this percentage
+    latency_p95_threshold_seconds: 0.5   # latency_elevated and slow calls at or above this
+    cpu_busy_cores: 0.8         # cpu_busy at or above this many cores (one process: ~1.0)
     # resource_service_label: container   # if memory/CPU series use a different label
     names:
       requests_total: http_requests_total
@@ -107,6 +109,7 @@ integrations:
       error_status_regex: "5.."
       upstream_errors_total: upstream_errors_total
       upstream_label: upstream
+      upstream_duration_bucket: upstream_request_duration_seconds_bucket   # null if callers don't record it
       memory_bytes: process_resident_memory_bytes
       cpu_seconds_total: process_cpu_seconds_total
     allow_raw_promql: true
