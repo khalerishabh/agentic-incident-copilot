@@ -120,3 +120,9 @@ async def test_copilot_api_is_up_and_accepts_alertmanager_webhooks():
         )
         assert resp.json() == {"queued": [], "skipped": []}
         assert (await http.get("/queue")).json() == {"running": None, "waiting": 0}
+
+
+async def test_compare_services_reports_cpu_and_memory_for_every_service():
+    rows = await call("metrics", "compare_services", window="1m")
+    assert {r["service"] for r in rows} >= SERVICES
+    assert all(r["memory_mb"] and r["cpu_cores"] is not None for r in rows)

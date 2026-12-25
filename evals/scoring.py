@@ -95,11 +95,11 @@ def known_numbers(texts: Iterable[str]) -> set[float]:
 
 def is_grounded(stated: str, known: set[float]) -> bool:
     """A stated number matches a known one at the precision it was written with, also
-    when a ratio was written as a percentage or the other way round."""
+    after a unit change the model may make: ratio and percentage, seconds and ms."""
     value = float(stated)
     digits = len(stated.split(".")[1]) if "." in stated else 0
     for k in known:
-        for candidate in (k, k * 100, k / 100):
+        for candidate in (k, k * 100, k / 100, k * 1000, k / 1000):
             if round(candidate, digits) == round(value, digits):
                 return True
     return False

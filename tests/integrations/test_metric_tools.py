@@ -103,6 +103,69 @@ async def test_error_threshold_is_configurable():
     assert out["errors_elevated"] is True
 
 
+async def test_compare_services_shows_cpu_and_memory_with_flags():
+    def answer(q, _):
+        if q.startswith("histogram_quantile"):
+            return _vector(({"service": "orders"}, "1.4"), ({"service": "payments"}, "1.1"))
+        if q.startswith("max_over_time"):
+            return _vector(({"service": "orders"}, "0.06"), ({"service": "payments"}, "1.0"))
+        if "process_cpu_seconds_total" in q:
+            return _vector(({"service": "orders"}, "0.05"), ({"service": "payments"}, "0.97"))
+        if "process_resident_memory_bytes" in q:
+            return _vector(({"service": "orders"}, "80e6"), ({"service": "payments"}, "75e6"))
+        if "status=~" in q:
+            return _vector()
+        return _vector(({"service": "orders"}, "5"), ({"service": "payments"}, "5"))
+
+    tools, _ = _tools(answer)
+    rows = {r["service"]: r for r in await tools.compare_services("5m")}
+    assert rows["payments"]["cpu_busy"] is True and rows["payments"]["cpu_cores"] == 0.97
+    assert rows["payments"]["cpu_cores_peak"] == 1.0
+    assert rows["orders"]["cpu_busy"] is False
+    assert rows["orders"]["latency_elevated"] is True
+    assert rows["orders"]["memory_mb"] == 80.0
+
+
+async def test_a_fault_younger_than_the_window_still_shows_as_cpu_busy():
+    """Regression from the eval: payments sat at 1.0 core for a minute, but a 5-minute
+    average said 0.2, so cpu_busy stayed false and the category came out wrong."""
+
+    def answer(q, _):
+        if q.startswith("max_over_time"):
+            assert "[1m]" in q and "[5m:15s]" in q
+            return _vector(({"service": "payments"}, "1.0"))
+        if "process_cpu_seconds_total" in q:
+            assert "[1m]" in q
+            return _vector(({"service": "payments"}, "0.76"))
+        return _vector(({"service": "payments"}, "5"))
+
+    tools, _ = _tools(answer)
+    (row,) = await tools.compare_services("5m")
+    assert row["cpu_busy"] is True
+
+
+async def test_upstream_latency_points_at_the_slow_service_nobody_waits_behind():
+    def answer(q, _):
+        return _vector(
+            ({"service": "gateway", "upstream": "orders"}, "1.35"),
+            ({"service": "orders", "upstream": "inventory"}, "1.22"),
+            ({"service": "orders", "upstream": "payments"}, "0.02"),
+        )
+
+    tools, queries = _tools(answer)
+    out = await tools.upstream_latency("5m")
+    assert out["likely_origins"] == ["inventory"]
+    assert [c["callee"] for c in out["calls"] if c["slow"]] == ["orders", "inventory"]
+    assert "upstream_request_duration_seconds_bucket" in queries[0]
+
+
+async def test_upstream_latency_can_be_turned_off():
+    tools, queries = _tools(lambda q, _: _vector(), names={"upstream_duration_bucket": None})
+    with pytest.raises(InvalidInput, match="not configured"):
+        await tools.upstream_latency("5m")
+    assert queries == []
+
+
 async def test_upstream_errors_points_at_deepest_failing_callee():
     def answer(q, _):
         return _vector(

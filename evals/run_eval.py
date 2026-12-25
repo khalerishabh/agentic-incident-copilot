@@ -309,6 +309,9 @@ def assess(
                 "tool_calls": r.tool_calls,
                 "tool_failures": r.tool_failures,
                 "tools_used": [t.tool for t in tools],
+                "tool_results": [
+                    {"tool": t.tool, "input": t.input, "output": t.output[:3000]} for t in tools
+                ],
                 "tokens": r.tokens,
                 "seconds": r.seconds,
                 "llm_seconds": [round(x, 2) for x in llm],

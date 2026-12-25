@@ -43,7 +43,14 @@ SPECS: dict[AgentName, InvestigatorSpec] = {
         "metrics",
         prompts.METRICS,
         frozenset(
-            {"compare_services", "upstream_errors", "red_timeline", "service_red", "resource_usage"}
+            {
+                "compare_services",
+                "upstream_errors",
+                "upstream_latency",
+                "red_timeline",
+                "service_red",
+                "resource_usage",
+            }
         ),
     ),
     "logs": InvestigatorSpec(
@@ -131,6 +138,7 @@ async def investigate(
             error=f"could not load {spec.server} tools: {exc}",
             seconds=round(time.perf_counter() - started, 1),
         )
+    tool_names = {t.name for t in tools}
     run = await run_agent(
         deps.factory.chat(think=settings.llm.think_for_tools),
         tools,
@@ -155,7 +163,8 @@ async def investigate(
     elif not run.tool_calls:
         report.status, report.error = "failed", "the model answered without calling any tool"
     else:
-        schema = finding_model(sorted(settings.service_names))
+        called = sorted({c.name for c in run.tool_calls if c.ok and c.name in tool_names})
+        schema = finding_model(sorted(settings.service_names), called or None)
         try:
             finding = await structured_output(
                 deps.factory,

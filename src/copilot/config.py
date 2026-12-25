@@ -117,6 +117,8 @@ class LogFieldMap(BaseModel):
     message: str = Field(default="msg", pattern=IDENTIFIER)
     request_id: str = Field(default="request_id", pattern=IDENTIFIER)
     upstream: str = Field(default="upstream", pattern=IDENTIFIER)
+    status: str = Field(default="status", pattern=IDENTIFIER)
+    duration_ms: str = Field(default="duration_ms", pattern=IDENTIFIER)
 
 
 class LokiConfig(BaseModel):
@@ -153,6 +155,9 @@ class MetricNames(BaseModel):
     error_status_regex: str = Field(default="5..", pattern=SAFE_REGEX)
     upstream_errors_total: str | None = Field(default="upstream_errors_total", pattern=METRIC)
     upstream_label: str = Field(default="upstream", pattern=IDENTIFIER)
+    upstream_duration_bucket: str | None = Field(
+        default="upstream_request_duration_seconds_bucket", pattern=METRIC
+    )
     memory_bytes: str = Field(default="process_resident_memory_bytes", pattern=METRIC)
     cpu_seconds_total: str = Field(default="process_cpu_seconds_total", pattern=METRIC)
 
@@ -170,6 +175,8 @@ class PrometheusConfig(BaseModel):
 class MetricsIntegration(BaseModel):
     service_label: str = Field(default="service", pattern=IDENTIFIER)
     error_pct_threshold: float = Field(default=5.0, gt=0, le=100)
+    latency_p95_threshold_seconds: float = Field(default=0.5, gt=0)
+    cpu_busy_cores: float = Field(default=0.8, gt=0)
     resource_service_label: str | None = Field(default=None, pattern=IDENTIFIER)
     names: MetricNames = Field(default_factory=MetricNames)
     allow_raw_promql: bool = True
