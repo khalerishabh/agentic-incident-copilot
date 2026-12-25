@@ -18,14 +18,21 @@ def settings(**extra: Any) -> Settings:
     return Settings.model_validate({"services": services, **extra})
 
 
-def servers(failing: bool = True) -> dict[str, FastMCP]:
+def servers(failing: bool = True, cpu_busy: str | None = None) -> dict[str, FastMCP]:
     metrics, logs, github, runbook = (FastMCP(n) for n in ("m", "l", "g", "r"))
 
     @metrics.tool
     async def compare_services(window: str = "5m") -> list[dict]:
         pct = 25.0 if failing else 0.0
         return [
-            {"service": s, "rps": 3.0, "error_pct": pct, "errors_elevated": failing}
+            {
+                "service": s,
+                "rps": 3.0,
+                "error_pct": pct,
+                "errors_elevated": failing,
+                "cpu_cores_peak": 1.0 if s == cpu_busy else 0.02,
+                "cpu_busy": s == cpu_busy,
+            }
             for s in SERVICES[:3]
         ]
 
@@ -76,8 +83,8 @@ def servers(failing: bool = True) -> dict[str, FastMCP]:
     return {"metrics": metrics, "logs": logs, "github": github, "runbook": runbook}
 
 
-def deps(factory: Any, failing: bool = True, **extra: Any) -> Deps:
-    stack = servers(failing)
+def deps(factory: Any, failing: bool = True, cpu_busy: str | None = None, **extra: Any) -> Deps:
+    stack = servers(failing, cpu_busy)
 
     async def loader(server: str, allow: set[str] | None) -> Any:
         return await load_tools(server, stack[server], allow)

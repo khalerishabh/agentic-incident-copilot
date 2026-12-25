@@ -123,10 +123,14 @@ class _DraftRules(BaseModel):
         return self
 
 
-def rca_draft_model(services: list[str]) -> type[BaseModel]:
-    """Flat fields on purpose: small models fill flat JSON far more reliably than nested."""
+def rca_draft_model(services: list[str], saturated: set[str] | None = None) -> type[BaseModel]:
+    """Flat fields on purpose: small models fill flat JSON far more reliably than nested.
+
+    `saturated` are services measured at their CPU limit. Blaming one of them for errors or
+    latency is sent back: in the eval, qwen3:8b called a CPU-saturated service "latency" even
+    with cpu_busy in front of it, because slowness is what every caller reported."""
     service = _service_type(services)
-    return create_model(
+    model = create_model(
         "RootCauseDraft",
         __base__=_DraftRules,
         evidence_found=(bool, Field(description="True if the reports contain real evidence")),
@@ -147,3 +151,17 @@ def rca_draft_model(services: list[str]) -> type[BaseModel]:
         fix_replicas=(int | None, Field(default=None, description="Only for scale, 1-5")),
         fix_rationale=(str, Field(description="Why this fix, in one or two sentences")),
     )
+    if not saturated:
+        return model
+    busy = frozenset(saturated)
+
+    def _saturation(self: Any) -> Any:
+        if self.service in busy and self.category != "cpu_saturation":
+            raise ValueError(
+                f"{self.service} is at its CPU limit (cpu_busy in compare_services): its errors "
+                "or slowness are the result, so the category is cpu_saturation"
+            )
+        return self
+
+    validator: Any = model_validator(mode="after")(_saturation)
+    return create_model("RootCauseDraft", __base__=model, __validators__={"_saturation": validator})

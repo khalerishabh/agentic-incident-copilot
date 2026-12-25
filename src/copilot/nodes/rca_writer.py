@@ -1,3 +1,4 @@
+import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -10,22 +11,40 @@ from ..state import IncidentState, ProposedFix, RootCause
 from .investigators import Deps, reports_json
 
 
-def incident_brief(state: IncidentState) -> str:
+def incident_brief(state: IncidentState, saturated: dict[str, float] | None = None) -> str:
     alert = state["alert"]
     hits = state.get("runbook_hits", [])
     runbooks = "\n\n".join(f"[{h.runbook} > {h.section}]\n{h.content}" for h in hits)
+    cpu = ", ".join(f"{name} ({cores} cores)" for name, cores in sorted((saturated or {}).items()))
     return (
         f"Alert: {alert.name} on {alert.service}. {alert.summary}\n\n"
         f"Investigator reports:\n{reports_json(list(state.get('reports', [])))}\n\n"
+        f"Measured now, services at their CPU limit: {cpu or 'none'}\n\n"
         f"Runbook sections:\n{runbooks or '(none found)'}"
     )
+
+
+async def cpu_saturated(deps: Deps) -> dict[str, float]:
+    """Services at their CPU limit right now, from compare_services: a plain tool call, so
+    the RCA can be checked against it in code. Empty if metrics are unavailable."""
+    try:
+        tools = await deps.load_tools("metrics", {"compare_services"})
+        rows = json.loads(await tools[0].ainvoke({"window": "5m"}))
+    except Exception:
+        return {}
+    return {
+        str(r["service"]): float(r.get("cpu_cores_peak") or 0)
+        for r in rows
+        if isinstance(r, dict) and r.get("cpu_busy")
+    }
 
 
 def make_rca_writer(deps: Deps) -> Callable[[IncidentState], Awaitable[dict]]:
     async def rca_writer(state: IncidentState) -> dict:
         settings = deps.settings
-        schema = rca_draft_model(sorted(settings.service_names))
-        messages = [SystemMessage(prompts.RCA), HumanMessage(incident_brief(state))]
+        saturated = await cpu_saturated(deps)
+        schema = rca_draft_model(sorted(settings.service_names), set(saturated))
+        messages = [SystemMessage(prompts.RCA), HumanMessage(incident_brief(state, saturated))]
         try:
             draft = await structured_output(
                 deps.factory,

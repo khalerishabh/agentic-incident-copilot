@@ -173,6 +173,26 @@ async def test_evidence_can_only_cite_tools_the_agent_called():
     assert "compare_services" in str(schema) and "upstream_errors" not in str(schema)
 
 
+async def test_rca_on_a_cpu_saturated_service_is_corrected_to_cpu_saturation():
+    """Regression from the eval: qwen3:8b called a CPU-saturated payments "latency"."""
+    slow = draft("scale", "payments").replace('"error_rate"', '"latency"')
+    slow = slow.replace('"fix_replicas": null', '"fix_replicas": 2')
+    saturated = slow.replace('"latency"', '"cpu_saturation"')
+    factory = ScriptedFactory(
+        call("compare_services", "a", window="5m"),
+        answer("payments is slow"),
+        answer(finding("payments", 0.8, "compare_services")),
+        answer(slow),
+        answer(saturated),
+    )
+    graph, cfg = await _start(factory, "t8", agents_enabled=["metrics"], cpu_busy="payments")
+    values = (await graph.aget_state(cfg)).values
+    assert values["root_cause"].category == "cpu_saturation"
+    sent = factory.model.seen[-1]
+    assert "services at their CPU limit: payments (1.0 cores)" in sent[1].content
+    assert "the category is cpu_saturation" in sent[-1].content
+
+
 async def test_answering_without_tools_is_not_accepted_as_a_finding():
     factory = ScriptedFactory(answer("probably the database"))
     graph, cfg = await _start(factory, "t5", agents_enabled=["metrics"])
